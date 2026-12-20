@@ -98,6 +98,13 @@ function createHarness(options = {}) {
           json: async () => ({ result: ankiCount, error: null }),
         };
       }
+      if (body.action === 'guiDeckBrowser') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: null, error: null }),
+        };
+      }
       return {
         ok: true,
         status: 200,
@@ -719,6 +726,23 @@ test('RESET_RULE_STATE clears only the requested rule and OPEN_POPUP opens the p
   assert.deepEqual(response, { ok: true });
   assert.equal(harness.getOpenPopupCalls(), 1);
   assert.equal(harness.getWindowCreateCalls(), 0);
+});
+
+test('OPEN_ANKI asks AnkiConnect to show Anki and reports connection errors', async () => {
+  const harness = createHarness();
+
+  let response = await harness.send({ type: 'OPEN_ANKI' });
+  assert.deepEqual(response, { ok: true });
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['guiDeckBrowser'],
+  );
+
+  harness.setAnkiError('Failed to fetch');
+  response = await harness.send({ type: 'OPEN_ANKI' });
+  assert.equal(response.ok, false);
+  assert.match(response.error, /Could not open Anki/);
+  assert.match(response.error, /Failed to fetch/);
 });
 
 test('rejects invalid and unknown messages', async () => {

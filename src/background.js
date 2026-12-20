@@ -370,6 +370,18 @@ async function handleResetRuleState(message) {
   });
 }
 
+async function handleOpenAnki() {
+  try {
+    await ankiRequest(await getSettings(), 'guiDeckBrowser', {});
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Could not open Anki. Make sure Anki is running with AnkiConnect enabled (${errorMessage(error)}).`,
+    };
+  }
+}
+
 async function handleOpenPopup() {
   if (api.action && typeof api.action.openPopup === 'function') {
     try {
@@ -409,6 +421,8 @@ async function handleMessage(message) {
       return handleCheckUnlock(message);
     case 'RESET_RULE_STATE':
       return handleResetRuleState(message);
+    case 'OPEN_ANKI':
+      return handleOpenAnki();
     case 'OPEN_POPUP':
       return handleOpenPopup();
     default:

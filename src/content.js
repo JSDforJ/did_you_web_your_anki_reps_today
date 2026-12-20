@@ -177,10 +177,23 @@
     const actions = document.createElement('div');
     actions.className = 'anki-gate-actions';
 
-    const openAnki = document.createElement('a');
+    const openAnki = document.createElement('button');
+    openAnki.type = 'button';
     openAnki.className = 'anki-gate-button anki-gate-button-primary';
-    openAnki.href = 'anki:';
     openAnki.textContent = 'Open Anki';
+    openAnki.addEventListener('click', async () => {
+      openAnki.disabled = true;
+      try {
+        const response = await sendMessage({ type: 'OPEN_ANKI' });
+        if (response && response.ok === false) {
+          showToast(response.error || 'Could not open Anki.');
+        }
+      } catch {
+        showToast('Could not open Anki.');
+      } finally {
+        openAnki.disabled = false;
+      }
+    });
 
     checkButton = document.createElement('button');
     checkButton.type = 'button';
