@@ -248,4 +248,14 @@ test('settings only allow local AnkiConnect URLs', () => {
     Shared.normalizeSettings({ apiKey: '  key  ' }).apiKey,
     'key',
   );
+  assert.equal(Shared.DEFAULT_SETTINGS.syncBeforeAndAfter, true);
+  assert.equal(Shared.normalizeSettings({}).syncBeforeAndAfter, true);
+  assert.equal(
+    Shared.normalizeSettings({ syncBeforeAndAfter: false }).syncBeforeAndAfter,
+    false,
+  );
+  assert.equal(
+    Shared.normalizeSettings({ syncBeforeAndAfter: 'false' }).syncBeforeAndAfter,
+    true,
+  );
 });

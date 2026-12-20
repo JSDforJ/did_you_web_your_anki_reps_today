@@ -37,6 +37,7 @@
   const settingsForm = el('settings-form');
   const ankiUrlInput = el('anki-url');
   const ankiKeyInput = el('anki-key');
+  const ankiSyncCheckInput = el('anki-sync-before-check');
   const settingsMessageEl = el('settings-message');
 
   let rules = [];
@@ -602,6 +603,7 @@
     );
     ankiUrlInput.value = settings.ankiConnectUrl;
     ankiKeyInput.value = settings.apiKey;
+    ankiSyncCheckInput.checked = settings.syncBeforeAndAfter;
   }
 
   async function handleSettingsSubmit(event) {
@@ -621,6 +623,7 @@
     const nextSettings = Shared.normalizeSettings({
       ankiConnectUrl: rawUrl,
       apiKey: ankiKeyInput.value,
+      syncBeforeAndAfter: ankiSyncCheckInput.checked,
     });
 
     try {
@@ -635,6 +638,7 @@
     settings = nextSettings;
     ankiUrlInput.value = settings.ankiConnectUrl;
     ankiKeyInput.value = settings.apiKey;
+    ankiSyncCheckInput.checked = settings.syncBeforeAndAfter;
     setSettingsMessage('Settings saved.', false);
   }
 
@@ -695,6 +699,10 @@
     });
 
     ankiKeyInput.addEventListener('input', () => {
+      setSettingsMessage('', false);
+    });
+
+    ankiSyncCheckInput.addEventListener('change', () => {
       setSettingsMessage('', false);
     });
   }

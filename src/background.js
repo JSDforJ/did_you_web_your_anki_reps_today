@@ -99,10 +99,17 @@ async function ankiRequest(settings, action, params) {
 }
 
 async function getTodayCount(settings) {
+  const shouldSync = settings.syncBeforeAndAfter;
+  if (shouldSync) {
+    await ankiRequest(settings, 'sync', {});
+  }
   const result = await ankiRequest(settings, 'getNumCardsReviewedToday', {});
   const count = Number(result);
   if (!Number.isFinite(count)) {
     throw new Error('AnkiConnect returned an invalid review count');
+  }
+  if (shouldSync) {
+    await ankiRequest(settings, 'sync', {});
   }
   return Math.max(0, Math.floor(count));
 }

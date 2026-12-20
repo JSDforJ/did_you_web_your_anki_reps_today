@@ -84,6 +84,13 @@ function createHarness(options = {}) {
       const body = JSON.parse(init.body);
       fetchCalls.push({ url, body });
       if (ankiError) throw new Error(ankiError);
+      if (body.action === 'sync') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: null, error: null }),
+        };
+      }
       if (body.action === 'getNumCardsReviewedToday') {
         return {
           ok: true,
@@ -190,7 +197,10 @@ test('a global time rule accumulates one budget across different sites and block
   assert.equal(blocked.repsDone, 0);
   assert.equal(blocked.repsRemaining, 2);
   assert.equal(blocked.ankiError, null);
-  assert.equal(harness.fetchCalls.length, 1);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['sync', 'getNumCardsReviewedToday', 'sync'],
+  );
 
   const otherSite = await harness.send({
     type: 'GET_STATUS',
@@ -351,7 +361,10 @@ test('global press rules count clicks across sites', async () => {
   assert.equal(response.rules[0].blocked, true);
   assert.equal(response.rules[0].eventCount, 3);
   assert.equal(response.rules[0].baselineReps, 0);
-  assert.equal(harness.fetchCalls.length, 1);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['sync', 'getNumCardsReviewedToday', 'sync'],
+  );
 
   harness.setAnkiCount(1);
   response = await harness.send({
@@ -541,11 +554,118 @@ test('uses the configured local AnkiConnect URL and optional API key', async () 
     elapsedMs: 30000,
   });
   assert.equal(response.rules[0].blocked, true);
-  assert.equal(harness.fetchCalls.length, 1);
-  assert.equal(harness.fetchCalls[0].url, 'http://localhost:8765/');
-  assert.equal(harness.fetchCalls[0].body.action, 'getNumCardsReviewedToday');
-  assert.equal(harness.fetchCalls[0].body.version, 6);
-  assert.equal(harness.fetchCalls[0].body.key, 'secret-key');
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['sync', 'getNumCardsReviewedToday', 'sync'],
+  );
+  for (const call of harness.fetchCalls) {
+    assert.equal(call.url, 'http://localhost:8765/');
+    assert.equal(call.body.version, 6);
+    assert.equal(call.body.key, 'secret-key');
+  }
+});
+
+test('syncs with Anki before and after each review check by default', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 4,
+  });
+
+  let response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['sync', 'getNumCardsReviewedToday', 'sync'],
+  );
+
+  harness.setAnkiCount(5);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    [
+      'sync',
+      'getNumCardsReviewedToday',
+      'sync',
+      'sync',
+      'getNumCardsReviewedToday',
+      'sync',
+    ],
+  );
+});
+
+test('skips Anki sync when the sync-before-and-after setting is disabled', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+    ],
+    settings: {
+      ankiConnectUrl: 'http://127.0.0.1:8765/',
+      apiKey: '',
+      syncBeforeAndAfter: false,
+    },
+    ankiCount: 0,
+  });
+
+  const response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['getNumCardsReviewedToday'],
+  );
+});
+
+test('reports an Anki sync error instead of checking the review count', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+    ],
+  });
+  harness.setAnkiError('sync failed');
+
+  const response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.match(response.rules[0].ankiError, /sync failed/);
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => call.body.action),
+    ['sync'],
+  );
 });
 
 test('RESET_RULE_STATE clears only the requested rule and OPEN_POPUP opens the popup', async () => {

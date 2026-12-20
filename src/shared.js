@@ -16,6 +16,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     ankiConnectUrl: 'http://127.0.0.1:8765/',
     apiKey: '',
+    syncBeforeAndAfter: true,
   });
 
   const TIMINGS = Object.freeze({
@@ -271,6 +272,7 @@
     return {
       ankiConnectUrl: normalizeAnkiUrl(input.ankiConnectUrl),
       apiKey: typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
+      syncBeforeAndAfter: input.syncBeforeAndAfter !== false,
     };
   }
 

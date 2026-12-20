@@ -50,7 +50,7 @@ The Firefox artifact contains the extension files at its root, ready to unpack/l
 1. In Anki, install the **AnkiConnect** add-on (add-on code `2055492159`).
 2. Restart Anki and leave it running while you browse.
 3. Open the Anki Gate popup by clicking the toolbar icon.
-4. Expand **AnkiConnect settings** and confirm the URL is `http://127.0.0.1:8765/` (or your local AnkiConnect address). Add an API key only if your AnkiConnect configuration requires one.
+4. Expand **AnkiConnect settings** and confirm the URL is `http://127.0.0.1:8765/` (or your local AnkiConnect address). Add an API key only if your AnkiConnect configuration requires one. **Sync Anki before and after checking reviews** is on by default; it syncs your collection with AnkiWeb before and after each review-count check, and can be turned off if you do not use AnkiWeb sync.
 
 Anki Gate only accepts local AnkiConnect URLs (`127.0.0.1` or `localhost`).
 
@@ -76,7 +76,7 @@ Each rule has:
 
 ### Unlocking
 
-When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately.
+When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately. If sync-before-and-after-checking is enabled, each of these checks syncs Anki with AnkiWeb before and after reading your review count.
 
 If AnkiConnect is unreachable, the overlay stays up and shows the error so you can open Anki and try again.
 
@@ -84,7 +84,7 @@ If AnkiConnect is unreachable, the overlay stays up and shows the error so you c
 
 - Anki Gate stores rules and settings in the browser's local extension storage.
 - It reads page activity and page loads so content scripts can count time, clicks, and page loads for matching rules.
-- Network access is only used to send review-count requests to your configured local AnkiConnect server. No data is sent to external services.
+- Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
 
 ## Development
 
