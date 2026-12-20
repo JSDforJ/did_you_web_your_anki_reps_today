@@ -20,6 +20,10 @@
   let pressCount = 0;
   let pressFlushTimer = null;
   let toastTimer = null;
+  let urlCheckTimer = null;
+  let lastPageUrl = window.location.href;
+  let pageLoadInFlight = false;
+  let pendingPageLoads = 0;
 
   let overlay = null;
   let leadEl = null;
@@ -70,6 +74,48 @@
         finish(reject, error);
       }
     });
+  }
+
+  function isMediaElement(element) {
+    return (
+      element &&
+      typeof element === 'object' &&
+      typeof element.pause === 'function' &&
+      (element.tagName === 'VIDEO' || element.tagName === 'AUDIO')
+    );
+  }
+
+  function pauseMediaElement(element) {
+    if (!isMediaElement(element)) return;
+    try {
+      element.pause();
+    } catch {
+      // Ignore media elements that cannot be paused.
+    }
+  }
+
+  function pauseAllMedia() {
+    for (const element of document.querySelectorAll('video, audio')) {
+      pauseMediaElement(element);
+    }
+  }
+
+  function handleMediaPlay(event) {
+    if (!blockedStatus) return;
+
+    if (isMediaElement(event.target)) {
+      pauseMediaElement(event.target);
+      return;
+    }
+
+    if (typeof event.composedPath === 'function') {
+      for (const node of event.composedPath()) {
+        if (isMediaElement(node)) {
+          pauseMediaElement(node);
+          return;
+        }
+      }
+    }
   }
 
   function buildOverlay() {
@@ -356,6 +402,58 @@
     );
   }
 
+  function hasActivePageLoadRules() {
+    return activeRules.some(
+      (status) =>
+        status.trigger === Shared.TRIGGERS.PAGE_LOAD && status.blocked !== true,
+    );
+  }
+
+  async function sendPageLoad() {
+    if (pageLoadInFlight) {
+      pendingPageLoads += 1;
+      return;
+    }
+
+    pageLoadInFlight = true;
+    try {
+      const response = await sendMessage({ type: 'PAGE_LOAD', host });
+      if (response) applyResponse(response);
+    } catch {
+      // Ignore transient messaging errors.
+    } finally {
+      pageLoadInFlight = false;
+      if (pendingPageLoads > 0) {
+        pendingPageLoads -= 1;
+        void sendPageLoad();
+      }
+    }
+  }
+
+  function checkPageNavigation() {
+    if (!initialized || blockedStatus || !hasActivePageLoadRules()) return;
+
+    const currentUrl = window.location.href;
+    if (currentUrl === lastPageUrl) return;
+    lastPageUrl = currentUrl;
+    void sendPageLoad();
+  }
+
+  function stopUrlWatcher() {
+    if (urlCheckTimer) {
+      clearInterval(urlCheckTimer);
+      urlCheckTimer = null;
+    }
+  }
+
+  function startUrlWatcher() {
+    if (urlCheckTimer) return;
+    lastPageUrl = window.location.href;
+    urlCheckTimer = setInterval(() => {
+      checkPageNavigation();
+    }, Shared.TIMINGS.URL_CHECK_MS);
+  }
+
   function stopTickLoop() {
     if (tickTimer) {
       clearInterval(tickTimer);
@@ -376,6 +474,12 @@
       startTickLoop();
     } else {
       stopTickLoop();
+    }
+
+    if (!blockedStatus && hasActivePageLoadRules()) {
+      startUrlWatcher();
+    } else {
+      stopUrlWatcher();
     }
   }
 
@@ -424,6 +528,7 @@
     if (nextBlocked) {
       blockedStatus = nextBlocked;
       showOverlay(nextBlocked);
+      pauseAllMedia();
       ensurePolling();
     } else {
       blockedStatus = null;
@@ -491,6 +596,10 @@
       lastTickAt = Date.now();
     });
     window.addEventListener('pagehide', flushPresses);
+    document.addEventListener('play', handleMediaPlay, true);
+    document.addEventListener('playing', handleMediaPlay, true);
+    window.addEventListener('popstate', checkPageNavigation);
+    window.addEventListener('hashchange', checkPageNavigation);
     document.addEventListener('visibilitychange', () => {
       lastTickAt = Date.now();
       if (document.visibilityState === 'hidden') flushPresses();
@@ -518,22 +627,8 @@
     if (response) applyResponse(response);
     initialized = true;
 
-    if (
-      response &&
-      response.matched &&
-      Array.isArray(response.rules) &&
-      response.rules.some(
-        (status) =>
-          status.trigger === Shared.TRIGGERS.PAGE_LOAD &&
-          status.blocked !== true,
-      )
-    ) {
-      try {
-        const loadResponse = await sendMessage({ type: 'PAGE_LOAD', host });
-        if (loadResponse) applyResponse(loadResponse);
-      } catch {
-        // Ignore transient messaging errors.
-      }
+    if (hasActivePageLoadRules()) {
+      await sendPageLoad();
     }
   }
 

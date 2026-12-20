@@ -4,9 +4,9 @@ Anki Gate makes distracting browsing wait until you have done your Anki reviews.
 
 - **Time** — active browsing time on visible, focused tabs.
 - **Mouse / touch clicks** — primary mouse clicks and touch taps only. Keyboard presses are not counted.
-- **Page loads** — each full page document load.
+- **Page loads** — each full page document load, plus in-site route changes on single-page apps like YouTube (URL changes without a full reload).
 
-When a rule triggers, the page is covered until you complete the required number of Anki reviews. Anki Gate reads your review count through [AnkiConnect](https://ankiweb.net/shared/info/2055492159) on your computer.
+When a rule triggers, the page is covered and any playing videos or audio are paused; new playback is blocked until you complete the required number of Anki reviews. Anki Gate reads your review count through [AnkiConnect](https://ankiweb.net/shared/info/2055492159) on your computer.
 
 ## Browser install
 
@@ -49,7 +49,7 @@ Each rule has:
 - **Scope**
   - **Specific site** — runs only on that domain and its subdomains (for example, `example.com` also matches `www.example.com`).
   - **Global (all browsing)** — shares one budget across every website. A global rule that triggers after 5 minutes uses one running total: 3 minutes on Twitter plus 2 minutes on YouTube reaches 5 minutes, and so does 5 minutes spread across 20 different sites. Global click and page-load counts work the same way across sites.
-- **Trigger** — time, mouse/touch clicks, or page loads.
+- **Trigger** — time, mouse/touch clicks, or page loads (including SPA route changes).
 - **Threshold** — every X minutes, every X clicks, or every X page loads.
 - **Reviews required** — how many Anki reviews must be completed after the rule triggers before browsing unlocks.
 

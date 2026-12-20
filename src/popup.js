@@ -399,7 +399,8 @@
       triggerText =
         'Clicks count mouse clicks and touch taps only; keyboard presses are ignored.';
     } else {
-      triggerText = 'Page loads count each time a page document loads.';
+      triggerText =
+        'Page loads count document loads and in-site route changes, including single-page apps like YouTube.';
     }
 
     ruleHintEl.textContent = `${scopeText} ${triggerText}`;

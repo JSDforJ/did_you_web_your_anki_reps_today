@@ -24,6 +24,7 @@
     MAX_TICK_ELAPSED_MS: 30000,
     ANKI_TIMEOUT_MS: 3500,
     PRESS_FLUSH_MS: 250,
+    URL_CHECK_MS: 500,
   });
 
   const SCOPES = Object.freeze({
