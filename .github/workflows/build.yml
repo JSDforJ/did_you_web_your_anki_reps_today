@@ -66,3 +66,15 @@ jobs:
           name: anki-gate-firefox
           path: dist/firefox
           if-no-files-found: error
+
+      - name: Pack optional Anki companion add-on
+        run: |
+          rm -f dist/anki-gate-companion.ankiaddon
+          (cd anki-addon && zip -r ../dist/anki-gate-companion.ankiaddon __init__.py manifest.json LICENSE README.md)
+
+      - name: Upload optional Anki companion add-on
+        uses: actions/upload-artifact@v4
+        with:
+          name: anki-gate-companion
+          path: dist/anki-gate-companion.ankiaddon
+          if-no-files-found: error

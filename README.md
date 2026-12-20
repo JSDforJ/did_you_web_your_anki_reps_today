@@ -16,7 +16,8 @@ When a rule triggers, the page is covered and any playing videos or audio are pa
 2. Download the artifact for your browser:
    - **Chrome / Chromium** — download **anki-gate-chrome** and unzip it to get `anki-gate-chrome.crx`. Open `chrome://extensions`, turn on **Developer mode**, and drag `anki-gate-chrome.crx` onto the page. If your Chrome build blocks non-Web Store CRX files, use the unpacked build from source below.
    - **Firefox** — download **anki-gate-firefox** and unzip it. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select the `manifest.json` file at the root of the extracted folder. Temporary add-ons are removed when Firefox restarts; for a permanent install, submit or sign the extension through AMO or your normal Firefox add-on flow.
-3. Continue with [Anki setup](#anki-setup).
+3. Optional: download **anki-gate-companion**, then install `anki-gate-companion.ankiaddon` through **Anki → Tools → Add-ons → Install from file…** and restart Anki. This companion add-on lets **Open Anki** raise Anki's main window directly; without it, the button falls back to opening Anki's Browser window through AnkiConnect.
+4. Continue with [Anki setup](#anki-setup).
 
 ### Build and load from source
 
@@ -41,9 +42,17 @@ npm run build
 
 For a permanent Firefox install, package or sign `dist/firefox` through the normal Firefox add-on flow.
 
+#### Optional companion Anki add-on
+
+The companion add-on is not required. If you want **Open Anki** to raise the main Anki window directly, package the files in `anki-addon/` and install the result through **Anki → Tools → Add-ons → Install from file…**:
+
+```bash
+(cd anki-addon && zip ../anki-gate-companion.ankiaddon __init__.py manifest.json LICENSE)
+```
+
 ## Packed builds
 
-Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads separate `anki-gate-chrome` and `anki-gate-firefox` artifacts.
+Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads separate `anki-gate-chrome`, `anki-gate-firefox`, and optional `anki-gate-companion` artifacts.
 
 The Chrome artifact contains `anki-gate-chrome.crx`, packed and signed with the RSA private key stored in the `CHROME_CRX_PRIVATE_KEY` repository secret. Add the key with either its PEM text or base64-encoded PEM content:
 
@@ -118,7 +127,10 @@ Source layout:
 - `src/content.js` / `src/content.css` — triggers, overlay, and countdown/unlock polling.
 - `src/popup.html` / `src/popup.css` / `src/popup.js` — toolbar popup UI.
 - `manifests/` — Chrome and Firefox manifest templates.
+- `anki-addon/` — optional Anki Gate companion add-on for raising Anki's main window.
 
 ## License
 
-MITNC-1.0. See [LICENSE](LICENSE). Copyright © 2026 JSDfJ.
+The browser extension is MITNC-1.0. See [LICENSE](LICENSE). Copyright © 2026 JSDfJ.
+
+The optional companion Anki add-on in `anki-addon/` is licensed under the MIT License; see [anki-addon/LICENSE](anki-addon/LICENSE). Copyright © 2026 JSDfJ.

@@ -5,6 +5,8 @@ if (typeof importScripts === 'function') {
 const Shared = globalThis.AnkiGateShared;
 const api = globalThis.browser ?? globalThis.chrome;
 const storageArea = api.storage.local;
+const COMPANION_URL = 'http://127.0.0.1:8766/show';
+const COMPANION_TIMEOUT_MS = 800;
 
 let stateQueue = Promise.resolve();
 
@@ -370,9 +372,33 @@ async function handleResetRuleState(message) {
   });
 }
 
-async function handleOpenAnki() {
+async function showAnkiWindow() {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    COMPANION_TIMEOUT_MS,
+  );
+
   try {
-    await ankiRequest(await getSettings(), 'guiDeckBrowser', {});
+    const response = await fetch(COMPANION_URL, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    const payload = await response.json();
+    return Boolean(payload && payload.ok === true);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleOpenAnki() {
+  if (await showAnkiWindow()) return { ok: true };
+
+  try {
+    await ankiRequest(await getSettings(), 'guiBrowse', {});
     return { ok: true };
   } catch (error) {
     return {
