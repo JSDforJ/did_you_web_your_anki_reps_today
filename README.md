@@ -33,7 +33,7 @@ For a permanent Firefox install, package or sign `dist/firefox` through the norm
 
 ## Packed builds
 
-Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads `anki-gate-chrome.zip` and `anki-gate-firefox.zip` as the `anki-gate-extensions` artifact. You can also trigger it manually from the Actions tab.
+Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads separate `anki-gate-chrome` and `anki-gate-firefox` artifacts. Each downloaded artifact zip contains the extension files at its root, ready to unpack/load. You can also trigger it manually from the Actions tab.
 
 ## Anki setup
 

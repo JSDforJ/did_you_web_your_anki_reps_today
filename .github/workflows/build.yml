@@ -33,16 +33,16 @@ jobs:
       - name: Build extension targets
         run: npm run build
 
-      - name: Pack Chrome and Firefox extensions
-        run: |
-          (cd dist/chrome && zip -r -q ../anki-gate-chrome.zip .)
-          (cd dist/firefox && zip -r -q ../anki-gate-firefox.zip .)
-
-      - name: Upload packed extensions
+      - name: Upload Chrome extension
         uses: actions/upload-artifact@v4
         with:
-          name: anki-gate-extensions
-          path: |
-            dist/anki-gate-chrome.zip
-            dist/anki-gate-firefox.zip
+          name: anki-gate-chrome
+          path: dist/chrome
+          if-no-files-found: error
+
+      - name: Upload Firefox extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: anki-gate-firefox
+          path: dist/firefox
           if-no-files-found: error
