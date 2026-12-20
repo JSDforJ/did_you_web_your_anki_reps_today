@@ -8,7 +8,17 @@ Anki Gate makes distracting browsing wait until you have done your Anki reviews.
 
 When a rule triggers, the page is covered and any playing videos or audio are paused; new playback is blocked until you complete the required number of Anki reviews. Anki Gate reads your review count through [AnkiConnect](https://ankiweb.net/shared/info/2055492159) on your computer.
 
-## Browser install
+## Install
+
+### From a packed build
+
+1. Open the repository's **Actions** tab and select the latest successful **Build packed extensions** run.
+2. Download the artifact for your browser:
+   - **Chrome / Chromium** — download **anki-gate-chrome** and unzip it to get `anki-gate-chrome.crx`. Open `chrome://extensions`, turn on **Developer mode**, and drag `anki-gate-chrome.crx` onto the page. If your Chrome build blocks non-Web Store CRX files, use the unpacked build from source below.
+   - **Firefox** — download **anki-gate-firefox** and unzip it. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select the `manifest.json` file at the root of the extracted folder. Temporary add-ons are removed when Firefox restarts; for a permanent install, submit or sign the extension through AMO or your normal Firefox add-on flow.
+3. Continue with [Anki setup](#anki-setup).
+
+### Build and load from source
 
 Build the extension first:
 
@@ -17,13 +27,13 @@ npm test
 npm run build
 ```
 
-### Chrome / Chromium
+#### Chrome / Chromium
 
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode**.
 3. Click **Load unpacked** and select `dist/chrome`.
 
-### Firefox
+#### Firefox
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…**.
