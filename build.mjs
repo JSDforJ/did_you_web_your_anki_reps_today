@@ -1,6 +1,8 @@
-import { access, cp, mkdir, readFile, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { access, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deriveExtensionVersion } from './version.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.join(root, 'src');
@@ -30,6 +32,51 @@ function collectManifestFiles(manifest) {
   return [...files];
 }
 
+function tryGit(args) {
+  try {
+    return execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function getBuildVersion() {
+  const exactTag = tryGit(['describe', '--tags', '--exact-match', 'HEAD']);
+  if (exactTag) {
+    return deriveExtensionVersion({
+      exactTag,
+      description: null,
+      sha: tryGit(['rev-parse', '--short=7', 'HEAD']) || '',
+      commitCount: 0,
+    });
+  }
+
+  const description = tryGit([
+    'describe',
+    '--tags',
+    '--long',
+    '--match',
+    'v*',
+    'HEAD',
+  ]);
+  const sha = tryGit(['rev-parse', '--short=7', 'HEAD']) || '';
+  const commitCount = Number(tryGit(['rev-list', '--count', 'HEAD']) || 0);
+
+  return deriveExtensionVersion({
+    exactTag: null,
+    description,
+    sha,
+    commitCount,
+  });
+}
+
+const buildVersion = getBuildVersion();
+console.log(`Version: ${buildVersion.version} (${buildVersion.versionName})`);
+
 for (const target of targets) {
   const outDir = path.join(distDir, target.name);
   const manifestPath = path.join(manifestsDir, target.manifest);
@@ -37,9 +84,17 @@ for (const target of targets) {
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
   await cp(srcDir, outDir, { recursive: true });
-  await cp(manifestPath, path.join(outDir, 'manifest.json'));
 
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  manifest.version = buildVersion.version;
+  if (target.name === 'chrome') {
+    manifest.version_name = buildVersion.versionName;
+  }
+  await writeFile(
+    path.join(outDir, 'manifest.json'),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+
   for (const file of collectManifestFiles(manifest)) {
     try {
       await access(path.join(outDir, file));

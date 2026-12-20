@@ -45,6 +45,14 @@ If you do not already have a key, generate one with `openssl genrsa -out chrome-
 
 The Firefox artifact contains the extension files at its root, ready to unpack/load. You can also trigger the workflow manually from the Actions tab.
 
+Built manifests get their version from git during `npm run build`:
+
+- On a version tag such as `v1.2.3`, `version` is `1.2.3` and Chrome's `version_name` is `v1.2.3`.
+- On commits after a version tag, the numeric version appends the number of commits since that tag, and Chrome's `version_name` is the short commit SHA.
+- Before any version tag exists, the numeric version is `0.0.0.<commit count>` and Chrome's `version_name` is the short commit SHA.
+
+Firefox does not support `version_name`, so its manifest uses the numeric version only. Version tags must use 1–4 dot-separated numeric components, optionally prefixed with `v` (for example `v1.2.3`).
+
 ## Anki setup
 
 1. In Anki, install the **AnkiConnect** add-on (add-on code `2055492159`).
