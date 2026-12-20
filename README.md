@@ -1,0 +1,92 @@
+# Anki Gate
+
+Anki Gate makes distracting browsing wait until you have done your Anki reviews. Rules can be limited to one site or shared globally across all browsing, and can trigger after:
+
+- **Time** — active browsing time on visible, focused tabs.
+- **Mouse / touch clicks** — primary mouse clicks and touch taps only. Keyboard presses are not counted.
+- **Page loads** — each full page document load.
+
+When a rule triggers, the page is covered until you complete the required number of Anki reviews. Anki Gate reads your review count through [AnkiConnect](https://ankiweb.net/shared/info/2055492159) on your computer.
+
+## Browser install
+
+Build the extension first:
+
+```bash
+npm test
+npm run build
+```
+
+### Chrome / Chromium
+
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and select `dist/chrome`.
+
+### Firefox
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on…**.
+3. Select `dist/firefox/manifest.json`.
+
+For a permanent Firefox install, package or sign `dist/firefox` through the normal Firefox add-on flow.
+
+## Anki setup
+
+1. In Anki, install the **AnkiConnect** add-on (add-on code `2055492159`).
+2. Restart Anki and leave it running while you browse.
+3. Open the Anki Gate popup by clicking the toolbar icon.
+4. Expand **AnkiConnect settings** and confirm the URL is `http://127.0.0.1:8765/` (or your local AnkiConnect address). Add an API key only if your AnkiConnect configuration requires one.
+
+Anki Gate only accepts local AnkiConnect URLs (`127.0.0.1` or `localhost`).
+
+## Rules
+
+Click the Anki Gate toolbar icon to open the popup. Add, edit, enable, disable, or delete rules there.
+
+Each rule has:
+
+- **Scope**
+  - **Specific site** — runs only on that domain and its subdomains (for example, `example.com` also matches `www.example.com`).
+  - **Global (all browsing)** — shares one budget across every website. A global rule that triggers after 5 minutes uses one running total: 3 minutes on Twitter plus 2 minutes on YouTube reaches 5 minutes, and so does 5 minutes spread across 20 different sites. Global click and page-load counts work the same way across sites.
+- **Trigger** — time, mouse/touch clicks, or page loads.
+- **Threshold** — every X minutes, every X clicks, or every X page loads.
+- **Reviews required** — how many Anki reviews must be completed after the rule triggers before browsing unlocks.
+
+### How rules combine
+
+- All enabled global rules apply on every site.
+- For a given site, enabled site rules with the most specific matching pattern also apply. For example, rules for `mail.google.com` take precedence over rules for `google.com` on that host.
+- Multiple matching rules can be active together. If one rule blocks the page, the overlay stays up until that rule's reviews are met; if another matching rule is also blocked, it is shown next.
+- Global rules share state across sites. A global rule blocking on one site blocks every site until its reviews are done.
+
+### Unlocking
+
+When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately.
+
+If AnkiConnect is unreachable, the overlay stays up and shows the error so you can open Anki and try again.
+
+## Permissions and privacy
+
+- Anki Gate stores rules and settings in the browser's local extension storage.
+- It reads page activity and page loads so content scripts can count time, clicks, and page loads for matching rules.
+- Network access is only used to send review-count requests to your configured local AnkiConnect server. No data is sent to external services.
+
+## Development
+
+```bash
+npm test          # unit tests
+npm run build     # builds dist/chrome and dist/firefox
+```
+
+Source layout:
+
+- `src/shared.js` — rule validation, matching, formatting, and shared constants.
+- `src/background.js` — rule state, trigger accounting, AnkiConnect requests, message handling.
+- `src/content.js` / `src/content.css` — triggers, overlay, and countdown/unlock polling.
+- `src/popup.html` / `src/popup.css` / `src/popup.js` — toolbar popup UI.
+- `manifests/` — Chrome and Firefox manifest templates.
+
+## License
+
+MITNC-1.0. See [LICENSE](LICENSE). Copyright © 2026 JSDfJ.

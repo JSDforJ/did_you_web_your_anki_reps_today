@@ -1,0 +1,11 @@
+{
+  "name": "anki-gate",
+  "version": "1.0.0",
+  "private": true,
+  "author": "JSDfJ",
+  "description": "Browser extension that gates distracting sites behind Anki reviews.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.cjs"
+  }
+}

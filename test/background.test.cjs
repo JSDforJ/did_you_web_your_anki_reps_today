@@ -1,0 +1,611 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const sharedSource = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
+const backgroundSource = fs.readFileSync(
+  path.join(root, 'src/background.js'),
+  'utf8',
+);
+
+function createHarness(options = {}) {
+  const store = {
+    rules: options.rules ? JSON.parse(JSON.stringify(options.rules)) : [],
+    runtimeState: options.runtimeState
+      ? JSON.parse(JSON.stringify(options.runtimeState))
+      : {},
+    settings: options.settings
+      ? JSON.parse(JSON.stringify(options.settings))
+      : {
+          ankiConnectUrl: 'http://127.0.0.1:8765/',
+          apiKey: '',
+        },
+  };
+
+  let listener = null;
+  let ankiCount = options.ankiCount ?? 0;
+  let ankiError = null;
+  let openPopupCalls = 0;
+  let windowCreateCalls = 0;
+  const fetchCalls = [];
+
+  const context = {
+    console,
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    URL,
+    chrome: {
+      storage: {
+        local: {
+          get: async (keys) => {
+            if (typeof keys === 'string') return { [keys]: store[keys] };
+            if (Array.isArray(keys)) {
+              return Object.fromEntries(keys.map((key) => [key, store[key]]));
+            }
+            if (keys && typeof keys === 'object') {
+              return Object.fromEntries(
+                Object.entries(keys).map(([key, fallback]) => [
+                  key,
+                  store[key] === undefined ? fallback : store[key],
+                ]),
+              );
+            }
+            return { ...store };
+          },
+          set: async (values) => {
+            Object.assign(store, values);
+          },
+        },
+      },
+      runtime: {
+        onMessage: {
+          addListener: (callback) => {
+            listener = callback;
+          },
+        },
+        getURL: (file) => `chrome-extension://test/${file}`,
+      },
+      action: {
+        openPopup: async () => {
+          openPopupCalls += 1;
+        },
+      },
+      windows: {
+        create: async () => {
+          windowCreateCalls += 1;
+        },
+      },
+    },
+    fetch: async (url, init) => {
+      const body = JSON.parse(init.body);
+      fetchCalls.push({ url, body });
+      if (ankiError) throw new Error(ankiError);
+      if (body.action === 'getNumCardsReviewedToday') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: ankiCount, error: null }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: null, error: `unexpected action ${body.action}` }),
+      };
+    },
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(sharedSource, context, { filename: 'shared.js' });
+  vm.runInContext(backgroundSource, context, { filename: 'background.js' });
+
+  function send(message) {
+    return new Promise((resolve, reject) => {
+      if (!listener) {
+        reject(new Error('background listener was not registered'));
+        return;
+      }
+      const returned = listener(message, {}, (response) => {
+        resolve(
+          response === undefined
+            ? response
+            : JSON.parse(JSON.stringify(response)),
+        );
+      });
+      if (returned !== true) {
+        reject(new Error('message listener did not keep the channel open'));
+      }
+    });
+  }
+
+  return {
+    send,
+    store,
+    fetchCalls,
+    setAnkiCount: (value) => {
+      ankiCount = value;
+    },
+    setAnkiError: (message) => {
+      ankiError = message;
+    },
+    getAnkiError: () => ankiError,
+    getOpenPopupCalls: () => openPopupCalls,
+    getWindowCreateCalls: () => windowCreateCalls,
+  };
+}
+
+async function sendTicks(harness, host, totalMs) {
+  let remaining = totalMs;
+  let response = null;
+  while (remaining > 0) {
+    const chunk = Math.min(remaining, 30000);
+    response = await harness.send({
+      type: 'TICK',
+      host,
+      elapsedMs: chunk,
+    });
+    remaining -= chunk;
+  }
+  return response;
+}
+
+test('GET_STATUS returns unmatched when there are no rules', async () => {
+  const harness = createHarness();
+  const response = await harness.send({
+    type: 'GET_STATUS',
+    host: 'example.com',
+  });
+
+  assert.deepEqual(response, { ok: true, matched: false, rules: [] });
+});
+
+test('a global time rule accumulates one budget across different sites and blocks everywhere', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 5,
+        repsRequired: 2,
+      },
+    ],
+    ankiCount: 7,
+  });
+
+  let response = await sendTicks(harness, 'twitter.com', 180000);
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].accumulatedMs, 180000);
+
+  response = await sendTicks(harness, 'youtube.com', 120000);
+  const blocked = response.rules[0];
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.accumulatedMs, 300000);
+  assert.equal(blocked.baselineReps, 7);
+  assert.equal(blocked.todayReps, 7);
+  assert.equal(blocked.repsDone, 0);
+  assert.equal(blocked.repsRemaining, 2);
+  assert.equal(blocked.ankiError, null);
+  assert.equal(harness.fetchCalls.length, 1);
+
+  const otherSite = await harness.send({
+    type: 'GET_STATUS',
+    host: 'somewhere-else.example',
+  });
+  assert.equal(otherSite.matched, true);
+  assert.equal(otherSite.rules[0].id, 'global-time');
+  assert.equal(otherSite.rules[0].blocked, true);
+
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'youtube.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].repsRemaining, 2);
+
+  harness.setAnkiCount(8);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'youtube.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].repsDone, 1);
+  assert.equal(response.rules[0].repsRemaining, 1);
+
+  harness.setAnkiCount(9);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'youtube.com',
+    ruleId: 'global-time',
+  });
+  const unlocked = response.rules[0];
+  assert.equal(unlocked.blocked, false);
+  assert.equal(unlocked.accumulatedMs, 0);
+  assert.equal(unlocked.eventCount, 0);
+  assert.equal(unlocked.repsDone, 2);
+  assert.equal(unlocked.repsRemaining, 0);
+  assert.equal(typeof unlocked.unlockedAt, 'number');
+
+  const afterUnlock = await harness.send({
+    type: 'GET_STATUS',
+    host: 'twitter.com',
+  });
+  assert.equal(afterUnlock.rules[0].blocked, false);
+  assert.equal(afterUnlock.rules[0].accumulatedMs, 0);
+});
+
+test('global rules run alongside matching site rules without sharing their state', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 5,
+        repsRequired: 1,
+      },
+      {
+        id: 'example-time',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 2,
+  });
+
+  let response = await sendTicks(harness, 'example.com', 60000);
+  assert.equal(response.rules.length, 2);
+  const globalStatus = response.rules.find((rule) => rule.id === 'global-time');
+  const siteStatus = response.rules.find((rule) => rule.id === 'example-time');
+  assert.equal(globalStatus.blocked, false);
+  assert.equal(globalStatus.accumulatedMs, 60000);
+  assert.equal(siteStatus.blocked, true);
+  assert.equal(siteStatus.baselineReps, 2);
+
+  const otherSite = await harness.send({
+    type: 'GET_STATUS',
+    host: 'other.example',
+  });
+  assert.deepEqual(
+    otherSite.rules.map((rule) => rule.id),
+    ['global-time'],
+  );
+  assert.equal(otherSite.rules[0].blocked, false);
+  assert.equal(otherSite.rules[0].accumulatedMs, 60000);
+
+  harness.setAnkiCount(3);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'example-time',
+  });
+  const unlockedSite = response.rules.find((rule) => rule.id === 'example-time');
+  const stillGlobal = response.rules.find((rule) => rule.id === 'global-time');
+  assert.equal(unlockedSite.blocked, false);
+  assert.equal(unlockedSite.accumulatedMs, 0);
+  assert.equal(stillGlobal.blocked, false);
+  assert.equal(stillGlobal.accumulatedMs, 60000);
+});
+
+test('a site rule only affects its own site', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'example-time',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 1,
+      },
+    ],
+  });
+
+  const blocked = await sendTicks(harness, 'example.com', 60000);
+  assert.equal(blocked.rules[0].blocked, true);
+
+  const other = await harness.send({
+    type: 'GET_STATUS',
+    host: 'other.example',
+  });
+  assert.equal(other.matched, false);
+  assert.deepEqual(other.rules, []);
+});
+
+test('global press rules count clicks across sites', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-press',
+        scope: 'global',
+        trigger: 'press',
+        triggerCount: 3,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 0,
+  });
+
+  let response = await harness.send({
+    type: 'PRESS',
+    host: 'twitter.com',
+    count: 2,
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].eventCount, 2);
+
+  response = await harness.send({
+    type: 'PRESS',
+    host: 'youtube.com',
+    count: 1,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].eventCount, 3);
+  assert.equal(response.rules[0].baselineReps, 0);
+  assert.equal(harness.fetchCalls.length, 1);
+
+  harness.setAnkiCount(1);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'youtube.com',
+    ruleId: 'global-press',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].eventCount, 0);
+});
+
+test('page load rules count page loads for the matching site', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'youtube-loads',
+        scope: 'site',
+        pattern: 'youtube.com',
+        trigger: 'page_load',
+        triggerCount: 2,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 4,
+  });
+
+  let response = await harness.send({
+    type: 'PAGE_LOAD',
+    host: 'youtube.com',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].eventCount, 1);
+
+  const unrelated = await harness.send({
+    type: 'PAGE_LOAD',
+    host: 'example.com',
+  });
+  assert.equal(unrelated.matched, false);
+
+  response = await harness.send({
+    type: 'PAGE_LOAD',
+    host: 'youtube.com',
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].eventCount, 2);
+  assert.equal(response.rules[0].baselineReps, 4);
+});
+
+test('a blocked rule does not keep accumulating events or time', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-press',
+        scope: 'global',
+        trigger: 'press',
+        triggerCount: 2,
+        repsRequired: 1,
+      },
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 0,
+  });
+
+  let response = await harness.send({
+    type: 'PRESS',
+    host: 'a.example',
+    count: 2,
+  });
+  assert.equal(
+    response.rules.find((rule) => rule.id === 'global-press').blocked,
+    true,
+  );
+
+  response = await harness.send({
+    type: 'PRESS',
+    host: 'b.example',
+    count: 10,
+  });
+  assert.equal(
+    response.rules.find((rule) => rule.id === 'global-press').eventCount,
+    2,
+  );
+
+  response = await harness.send({
+    type: 'TICK',
+    host: 'b.example',
+    elapsedMs: 30000,
+  });
+  const timeRule = response.rules.find((rule) => rule.id === 'global-time');
+  assert.equal(timeRule.blocked, true);
+  assert.equal(timeRule.accumulatedMs, 30000);
+
+  harness.setAnkiCount(1);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'b.example',
+    ruleId: 'global-press',
+  });
+  const unlockedPress = response.rules.find(
+    (rule) => rule.id === 'global-press',
+  );
+  const stillBlockedTime = response.rules.find(
+    (rule) => rule.id === 'global-time',
+  );
+  assert.equal(unlockedPress.blocked, false);
+  assert.equal(unlockedPress.eventCount, 0);
+  assert.equal(stillBlockedTime.blocked, true);
+});
+
+test('sets the baseline on the first successful Anki read after an AnkiConnect error', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 2,
+      },
+    ],
+  });
+  harness.setAnkiError('Anki is not running');
+
+  let response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  let status = response.rules[0];
+  assert.equal(status.blocked, true);
+  assert.equal(status.baselineReps, null);
+  assert.equal(status.todayReps, null);
+  assert.equal(status.repsDone, null);
+  assert.match(status.ankiError, /Anki is not running/);
+
+  harness.setAnkiError(null);
+  harness.setAnkiCount(5);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  status = response.rules[0];
+  assert.equal(status.blocked, true);
+  assert.equal(status.baselineReps, 5);
+  assert.equal(status.todayReps, 5);
+  assert.equal(status.repsDone, 0);
+  assert.equal(status.repsRemaining, 2);
+  assert.equal(status.ankiError, null);
+
+  harness.setAnkiCount(7);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+});
+
+test('uses the configured local AnkiConnect URL and optional API key', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+    ],
+    settings: {
+      ankiConnectUrl: 'http://localhost:8765',
+      apiKey: 'secret-key',
+    },
+    ankiCount: 3,
+  });
+
+  const response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(harness.fetchCalls.length, 1);
+  assert.equal(harness.fetchCalls[0].url, 'http://localhost:8765/');
+  assert.equal(harness.fetchCalls[0].body.action, 'getNumCardsReviewedToday');
+  assert.equal(harness.fetchCalls[0].body.version, 6);
+  assert.equal(harness.fetchCalls[0].body.key, 'secret-key');
+});
+
+test('RESET_RULE_STATE clears only the requested rule and OPEN_POPUP opens the popup', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 1,
+      },
+      {
+        id: 'example-press',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'press',
+        triggerCount: 2,
+        repsRequired: 1,
+      },
+    ],
+    runtimeState: {
+      'global-time': {
+        accumulatedMs: 20000,
+        eventCount: 0,
+        blocked: false,
+        baselineReps: null,
+        blockedAt: null,
+        unlockedAt: null,
+      },
+      'example-press': {
+        accumulatedMs: 0,
+        eventCount: 1,
+        blocked: false,
+        baselineReps: null,
+        blockedAt: null,
+        unlockedAt: null,
+      },
+    },
+  });
+
+  let response = await harness.send({
+    type: 'RESET_RULE_STATE',
+    ruleId: 'global-time',
+  });
+  assert.deepEqual(response, { ok: true });
+  assert.equal(harness.store.runtimeState['global-time'], undefined);
+  assert.equal(harness.store.runtimeState['example-press'].eventCount, 1);
+
+  response = await harness.send({ type: 'OPEN_POPUP' });
+  assert.deepEqual(response, { ok: true });
+  assert.equal(harness.getOpenPopupCalls(), 1);
+  assert.equal(harness.getWindowCreateCalls(), 0);
+});
+
+test('rejects invalid and unknown messages', async () => {
+  const harness = createHarness();
+  assert.equal((await harness.send(null)).ok, false);
+  assert.equal(
+    (await harness.send({ type: 'NOT_A_REAL_MESSAGE' })).ok,
+    false,
+  );
+});

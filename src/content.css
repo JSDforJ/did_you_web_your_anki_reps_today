@@ -1,0 +1,285 @@
+html.anki-gate-locked,
+html.anki-gate-locked body {
+  overflow: hidden !important;
+}
+
+#anki-gate-overlay {
+  all: initial;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  padding: 24px !important;
+  background:
+    radial-gradient(circle at 50% 15%, rgba(20, 184, 166, 0.22), transparent 42%),
+    rgba(4, 12, 16, 0.88) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  color: #ecfeff !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+
+#anki-gate-overlay *,
+#anki-gate-overlay *::before,
+#anki-gate-overlay *::after {
+  box-sizing: border-box !important;
+}
+
+.anki-gate-card {
+  width: min(100%, 540px);
+  padding: 34px 36px 30px;
+  border: 1px solid rgba(94, 234, 212, 0.25);
+  border-radius: 26px;
+  background:
+    linear-gradient(145deg, rgba(15, 60, 62, 0.98), rgba(8, 27, 34, 0.99));
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #ecfeff;
+  font-family: inherit;
+}
+
+.anki-gate-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: #5eead4;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.anki-gate-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2dd4bf;
+  box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.16);
+}
+
+.anki-gate-title {
+  margin: 0 0 10px;
+  color: #f0fdfa;
+  font-size: clamp(28px, 5vw, 38px);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+}
+
+.anki-gate-lead {
+  margin: 0 0 24px;
+  color: #a5f3fc;
+  font-size: 16px;
+}
+
+.anki-gate-site {
+  color: #f0fdfa;
+  font-weight: 700;
+}
+
+.anki-gate-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.anki-gate-progress-label {
+  color: #99f6e4;
+  font-weight: 600;
+}
+
+.anki-gate-progress-count {
+  color: #f0fdfa;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.anki-gate-progress-bar {
+  height: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  border-radius: 999px;
+  background: rgba(153, 246, 228, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.anki-gate-progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #14b8a6, #5eead4);
+  box-shadow: 0 0 20px rgba(45, 212, 191, 0.55);
+  transition: width 300ms ease;
+}
+
+.anki-gate-hint {
+  margin: 0 0 12px;
+  color: #ccfbf1;
+  font-size: 15px;
+}
+
+.anki-gate-today {
+  margin: 0 0 12px;
+  color: #7dd3fc;
+  font-size: 13px;
+  min-height: 1.3em;
+}
+
+.anki-gate-error {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 12px;
+  background: rgba(120, 53, 15, 0.42);
+  color: #fde68a;
+  font-size: 13px;
+}
+
+.anki-gate-error[hidden] {
+  display: none !important;
+}
+
+.anki-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 18px;
+}
+
+.anki-gate-button {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.anki-gate-button:hover {
+  transform: translateY(-1px);
+}
+
+.anki-gate-button:active {
+  transform: translateY(0);
+}
+
+.anki-gate-button:focus-visible {
+  outline: 3px solid rgba(94, 234, 212, 0.55);
+  outline-offset: 3px;
+}
+
+.anki-gate-button:disabled {
+  cursor: default;
+  opacity: 0.65;
+  transform: none;
+}
+
+.anki-gate-button-primary {
+  background: linear-gradient(135deg, #14b8a6, #0d9488);
+  color: #042f2e;
+  box-shadow: 0 10px 24px rgba(20, 184, 166, 0.24);
+}
+
+.anki-gate-button-primary:hover {
+  background: linear-gradient(135deg, #2dd4bf, #14b8a6);
+}
+
+.anki-gate-button-secondary {
+  border: 1px solid rgba(153, 246, 228, 0.28);
+  background: rgba(15, 118, 110, 0.16);
+  color: #ccfbf1;
+}
+
+.anki-gate-button-secondary:hover {
+  border-color: rgba(153, 246, 228, 0.5);
+  background: rgba(15, 118, 110, 0.3);
+}
+
+.anki-gate-rule {
+  margin: 0;
+  color: rgba(165, 243, 252, 0.68);
+  font-size: 12px;
+}
+
+.anki-gate-toast {
+  all: initial;
+  position: fixed !important;
+  right: 20px !important;
+  bottom: 20px !important;
+  z-index: 2147483647 !important;
+  max-width: min(360px, calc(100vw - 40px)) !important;
+  padding: 13px 18px !important;
+  border: 1px solid rgba(94, 234, 212, 0.28) !important;
+  border-radius: 14px !important;
+  background: #0b2f33 !important;
+  color: #ccfbf1 !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45) !important;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  animation: anki-gate-toast-in 180ms ease-out both !important;
+}
+
+@keyframes anki-gate-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 520px) {
+  #anki-gate-overlay {
+    padding: 14px !important;
+  }
+
+  .anki-gate-card {
+    padding: 26px 22px 24px;
+    border-radius: 20px;
+  }
+
+  .anki-gate-actions {
+    flex-direction: column;
+  }
+
+  .anki-gate-button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anki-gate-progress-fill,
+  .anki-gate-button {
+    transition: none;
+  }
+
+  .anki-gate-toast {
+    animation: none !important;
+  }
+}

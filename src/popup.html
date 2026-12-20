@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Anki Gate</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="shared.js"></script>
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="brand">
+          <img class="brand-icon" src="icons/icon-32.png" alt="" width="32" height="32" />
+          <div>
+            <h1>Anki Gate</h1>
+            <p class="subtitle">Browse only after your Anki reviews are done.</p>
+          </div>
+        </div>
+      </header>
+
+      <p id="banner" class="message error" role="alert" hidden></p>
+
+      <section class="section" aria-labelledby="rules-heading">
+        <div class="section-heading">
+          <h2 id="rules-heading">Rules</h2>
+          <span id="rule-count" class="count"></span>
+        </div>
+        <div id="rule-list" class="rule-list"></div>
+        <p id="rules-empty" class="empty-state" hidden>
+          No rules yet. Add one below to start gating distractions.
+        </p>
+      </section>
+
+      <section class="section" aria-labelledby="form-heading">
+        <div class="section-heading">
+          <h2 id="form-heading">Add a rule</h2>
+        </div>
+
+        <form id="rule-form" novalidate>
+          <input id="rule-id" type="hidden" value="" />
+
+          <div class="form-row two-columns">
+            <label class="field">
+              <span>Scope</span>
+              <select id="rule-scope">
+                <option value="site">Specific site</option>
+                <option value="global">Global (all browsing)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Trigger</span>
+              <select id="rule-trigger">
+                <option value="time">Time</option>
+                <option value="press">Mouse / touch clicks</option>
+                <option value="page_load">Page loads</option>
+              </select>
+            </label>
+          </div>
+
+          <label id="site-field" class="field">
+            <span>Site</span>
+            <input
+              id="rule-pattern"
+              type="text"
+              placeholder="example.com"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+
+          <div class="form-row two-columns">
+            <label class="field">
+              <span id="threshold-label">Every (minutes)</span>
+              <input
+                id="rule-threshold"
+                type="number"
+                min="0.5"
+                step="0.5"
+                value="15"
+                inputmode="decimal"
+              />
+            </label>
+
+            <label class="field">
+              <span>Reviews required</span>
+              <input
+                id="rule-reps"
+                type="number"
+                min="1"
+                step="1"
+                value="10"
+                inputmode="numeric"
+              />
+            </label>
+          </div>
+
+          <p id="rule-hint" class="hint"></p>
+          <p id="form-error" class="message error" role="alert" hidden></p>
+
+          <div class="form-actions">
+            <button id="rule-submit" class="button button-primary" type="submit">
+              Add rule
+            </button>
+            <button id="rule-cancel" class="button button-ghost" type="button" hidden>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <details class="section settings">
+        <summary>
+          <span>AnkiConnect settings</span>
+          <span class="chevron" aria-hidden="true">⌄</span>
+        </summary>
+
+        <form id="settings-form" novalidate>
+          <label class="field">
+            <span>AnkiConnect URL</span>
+            <input
+              id="anki-url"
+              type="url"
+              placeholder="http://127.0.0.1:8765/"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+
+          <label class="field">
+            <span>API key (optional)</span>
+            <input
+              id="anki-key"
+              type="password"
+              placeholder="Only if AnkiConnect requires one"
+              autocomplete="off"
+            />
+          </label>
+
+          <p class="hint">
+            Local addresses only. Keep Anki open with the AnkiConnect add-on enabled.
+          </p>
+          <p id="settings-message" class="message" role="status" hidden></p>
+
+          <div class="form-actions">
+            <button id="settings-submit" class="button button-primary" type="submit">
+              Save settings
+            </button>
+          </div>
+        </form>
+      </details>
+    </main>
+  </body>
+</html>
