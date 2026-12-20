@@ -31,6 +31,10 @@ npm run build
 
 For a permanent Firefox install, package or sign `dist/firefox` through the normal Firefox add-on flow.
 
+## Packed builds
+
+Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads `anki-gate-chrome.zip` and `anki-gate-firefox.zip` as the `anki-gate-extensions` artifact. You can also trigger it manually from the Actions tab.
+
 ## Anki setup
 
 1. In Anki, install the **AnkiConnect** add-on (add-on code `2055492159`).
