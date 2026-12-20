@@ -33,7 +33,17 @@ For a permanent Firefox install, package or sign `dist/firefox` through the norm
 
 ## Packed builds
 
-Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads separate `anki-gate-chrome` and `anki-gate-firefox` artifacts. Each downloaded artifact zip contains the extension files at its root, ready to unpack/load. You can also trigger it manually from the Actions tab.
+Pushing to `main` runs the `Build packed extensions` GitHub Actions workflow, which tests and builds both targets and uploads separate `anki-gate-chrome` and `anki-gate-firefox` artifacts.
+
+The Chrome artifact contains `anki-gate-chrome.crx`, packed and signed with the RSA private key stored in the `CHROME_CRX_PRIVATE_KEY` repository secret. Add the key with either its PEM text or base64-encoded PEM content:
+
+```bash
+gh secret set CHROME_CRX_PRIVATE_KEY < chrome-extension-key.pem
+```
+
+If you do not already have a key, generate one with `openssl genrsa -out chrome-extension-key.pem 2048`. Keep it safe and backed up: it determines the packed extension's ID.
+
+The Firefox artifact contains the extension files at its root, ready to unpack/load. You can also trigger the workflow manually from the Actions tab.
 
 ## Anki setup
 
