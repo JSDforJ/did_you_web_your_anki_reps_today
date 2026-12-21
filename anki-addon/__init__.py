@@ -22,8 +22,9 @@
 
 """Optional companion add-on for Anki Gate.
 
-Listens on 127.0.0.1:8766 and brings the Anki main window to the front when
-the Anki Gate browser extension requests it.
+Listens on 127.0.0.1:8766, brings the Anki main window to the front, and
+shows Anki Gate review progress inside Anki when the browser extension
+requests it.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import aqt
 from aqt import gui_hooks
-from aqt.qt import QTimer
+from aqt.qt import QLabel, QTimer
 
 HOST = "127.0.0.1"
 PORT = 8766
@@ -44,6 +45,8 @@ POLL_INTERVAL_MS = 100
 _requests = queue.SimpleQueue()
 _timer = None
 _server = None
+_progress_label = None
+_status_bar_shown_by_us = False
 
 
 def _activate_main_window() -> None:
@@ -59,13 +62,116 @@ def _activate_main_window() -> None:
         pass
 
 
+def _ensure_progress_label():
+    global _progress_label
+    if _progress_label is not None:
+        return _progress_label
+
+    window = aqt.mw
+    if window is None:
+        return None
+
+    label = QLabel(window)
+    label.setStyleSheet(
+        "QLabel {"
+        " padding: 4px 10px;"
+        " border-radius: 6px;"
+        " background-color: #0f766e;"
+        " color: #ffffff;"
+        " font-weight: 600;"
+        " }"
+    )
+    label.setVisible(False)
+    window.statusBar().addPermanentWidget(label)
+    _progress_label = label
+    return label
+
+
+def _show_progress_label(label) -> None:
+    global _status_bar_shown_by_us
+    window = aqt.mw
+    if window is None:
+        return
+    status_bar = window.statusBar()
+    if not status_bar.isVisible():
+        _status_bar_shown_by_us = True
+    status_bar.show()
+    label.setVisible(True)
+
+
+def _hide_progress_label() -> None:
+    global _status_bar_shown_by_us
+    if _progress_label is None:
+        return
+    _progress_label.setVisible(False)
+    window = aqt.mw
+    if window is not None and _status_bar_shown_by_us:
+        window.statusBar().hide()
+        _status_bar_shown_by_us = False
+
+
+def _update_progress(payload: dict) -> None:
+    if not isinstance(payload, dict):
+        return
+
+    if payload.get("active") is not True:
+        _hide_progress_label()
+        return
+
+    try:
+        required = int(payload.get("required"))
+    except (TypeError, ValueError):
+        return
+    if required <= 0:
+        return
+
+    label_text = payload.get("label")
+    if not isinstance(label_text, str) or not label_text.strip():
+        host = payload.get("host")
+        label_text = host if isinstance(host, str) else ""
+    label_text = label_text.strip() or "Anki Gate"
+
+    done_raw = payload.get("done")
+    done = None
+    if isinstance(done_raw, (int, float)) and not isinstance(done_raw, bool):
+        done = max(0, min(required, int(done_raw)))
+
+    unit = "review" if required == 1 else "reviews"
+    if done is None:
+        text = f"Anki Gate — {label_text}: {required} {unit} needed"
+    else:
+        text = (
+            f"Anki Gate — {label_text}: {done} / {required} {unit} done"
+        )
+
+    label = _ensure_progress_label()
+    if label is None:
+        return
+    label.setText(text)
+    label.setToolTip(
+        "Anki Gate: finish the required Anki reviews to continue browsing."
+    )
+    _show_progress_label(label)
+
+
 def _poll_requests() -> None:
     while True:
         try:
-            _requests.get_nowait()
+            item = _requests.get_nowait()
         except queue.Empty:
             return
-        _activate_main_window()
+
+        if item is True:
+            _activate_main_window()
+            continue
+        if not isinstance(item, tuple) or len(item) != 2:
+            continue
+
+        action, payload = item
+        if action == "show":
+            _activate_main_window()
+        elif action == "progress":
+            _update_progress(payload)
 
 
 class _RequestHandler(BaseHTTPRequestHandler):
@@ -73,7 +179,32 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] != "/show":
             self.send_error(404)
             return
-        _requests.put(True)
+        _requests.put(("show", None))
+        self._respond({"ok": True})
+
+    def do_POST(self) -> None:
+        if self.path.split("?", 1)[0] != "/progress":
+            self.send_error(404)
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0 or length > 4096:
+            self.send_error(400)
+            return
+
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_error(400)
+            return
+        if not isinstance(payload, dict):
+            self.send_error(400)
+            return
+
+        _requests.put(("progress", payload))
         self._respond({"ok": True})
 
     def do_OPTIONS(self) -> None:
@@ -92,7 +223,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def log_message(self, format: str, *args) -> None:

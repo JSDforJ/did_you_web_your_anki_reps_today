@@ -6,6 +6,7 @@ const Shared = globalThis.AnkiGateShared;
 const api = globalThis.browser ?? globalThis.chrome;
 const storageArea = api.storage.local;
 const COMPANION_URL = 'http://127.0.0.1:8766/show';
+const COMPANION_PROGRESS_URL = 'http://127.0.0.1:8766/progress';
 const COMPANION_TIMEOUT_MS = 800;
 
 let stateQueue = Promise.resolve();
@@ -260,6 +261,7 @@ async function handleTrigger(message) {
     const newlyBlocked = [];
     let dirty = false;
     let eventCounted = false;
+    let blockTodayReps = null;
 
     for (const rule of rules) {
       const state = Shared.normalizeRuleState(stateMap[rule.id]);
@@ -344,6 +346,7 @@ async function handleTrigger(message) {
       } catch (error) {
         ankiError = errorMessage(error);
       }
+      blockTodayReps = baselineReps;
 
       for (const { rule, state } of newlyBlocked) {
         state.blocked = true;
@@ -369,7 +372,17 @@ async function handleTrigger(message) {
 
     if (dirty) await saveStateMap(stateMap);
     if (statsDirty) await saveStatistics(stats);
-    return resultFor(rules, stateMap, extras);
+    const result = resultFor(rules, stateMap, extras);
+    if (newlyBlocked.length > 0) {
+      pushProgressForActiveRule(
+        rules,
+        stateMap,
+        host,
+        extras,
+        blockTodayReps,
+      );
+    }
+    return result;
   });
 }
 
@@ -416,6 +429,7 @@ async function handleCheckUnlock(message, sender) {
     let dirty = false;
     let unlocked = false;
     let statsToSave = null;
+    let todayRepsForProgress = null;
 
     let target = requestedRuleId
       ? rules.find((rule) => rule.id === requestedRuleId)
@@ -441,6 +455,7 @@ async function handleCheckUnlock(message, sender) {
       } catch (error) {
         ankiError = errorMessage(error);
       }
+      todayRepsForProgress = todayReps;
 
       if (ankiError === null) {
         if (state.baselineReps === null) {
@@ -517,6 +532,13 @@ async function handleCheckUnlock(message, sender) {
     if (dirty) await saveStateMap(stateMap);
     if (statsToSave) await saveStatistics(statsToSave);
     const result = resultFor(rules, stateMap, extras);
+    pushProgressForActiveRule(
+      rules,
+      stateMap,
+      host,
+      extras,
+      todayRepsForProgress,
+    );
     if (unlocked && !result.rules.some((status) => status.blocked)) {
       await focusBrowser(sender);
     }
@@ -555,11 +577,83 @@ async function handleResetRuleState(message) {
             await saveStatistics(stats);
           }
         }
+        delete stateMap[ruleId];
+        await saveStateMap(stateMap);
+        pushCompanionProgress({ active: false });
+        return { ok: true };
       }
       delete stateMap[ruleId];
       await saveStateMap(stateMap);
     }
     return { ok: true };
+  });
+}
+
+function companionRuleLabel(rule) {
+  if (rule.scope === Shared.SCOPES.GLOBAL) return 'All browsing';
+  return rule.pattern || 'this site';
+}
+
+async function sendCompanionProgress(payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    COMPANION_TIMEOUT_MS,
+  );
+
+  try {
+    await fetch(COMPANION_PROGRESS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } catch {
+    // The companion add-on is optional.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function pushCompanionProgress(payload) {
+  void sendCompanionProgress(payload);
+}
+
+function pushProgressForActiveRule(rules, stateMap, host, extras, todayReps) {
+  const rule = rules.find(
+    (candidate) =>
+      Shared.normalizeRuleState(stateMap[candidate.id]).blocked,
+  );
+  if (!rule) {
+    pushCompanionProgress({ active: false });
+    return;
+  }
+
+  const state = Shared.normalizeRuleState(stateMap[rule.id]);
+  const extra = extras && extras.get(rule.id);
+  let done = null;
+  if (extra && typeof extra.repsDone === 'number') {
+    done = extra.repsDone;
+  } else if (
+    typeof todayReps === 'number' &&
+    state.baselineReps !== null
+  ) {
+    done = Math.max(0, todayReps - state.baselineReps);
+  }
+
+  const required = Math.max(1, Number(rule.repsRequired) || 1);
+  if (done !== null) {
+    done = Math.max(0, Math.min(required, Math.floor(done)));
+  }
+
+  pushCompanionProgress({
+    active: true,
+    ruleId: rule.id,
+    host: Shared.normalizeHostname(host),
+    label: companionRuleLabel(rule),
+    done,
+    required,
   });
 }
 

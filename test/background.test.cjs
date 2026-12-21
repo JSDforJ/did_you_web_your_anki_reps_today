@@ -30,6 +30,7 @@ function createHarness(options = {}) {
   let ankiError = null;
   let companionAvailable = options.companionAvailable ?? false;
   let companionCalls = 0;
+  const companionProgressCalls = [];
   let openPopupCalls = 0;
   let windowCreateCalls = 0;
   const tabUpdateCalls = [];
@@ -95,6 +96,13 @@ function createHarness(options = {}) {
     fetch: async (url, init) => {
       if (String(url).startsWith('http://127.0.0.1:8766/')) {
         companionCalls += 1;
+        if (
+          String(url) === 'http://127.0.0.1:8766/progress' &&
+          init &&
+          typeof init.body === 'string'
+        ) {
+          companionProgressCalls.push(JSON.parse(init.body));
+        }
         if (!companionAvailable) throw new Error('Failed to fetch');
         return {
           ok: true,
@@ -162,6 +170,8 @@ function createHarness(options = {}) {
     },
     getAnkiError: () => ankiError,
     getCompanionCalls: () => companionCalls,
+    getCompanionProgressCalls: () =>
+      JSON.parse(JSON.stringify(companionProgressCalls)),
     setCompanionAvailable: (value) => {
       companionAvailable = value;
     },
@@ -762,6 +772,127 @@ test('OPEN_ANKI raises Anki via companion add-on without navigating', async () =
   assert.match(response.error, /companion add-on/i);
   assert.equal(harness.getCompanionCalls(), 1);
   assert.deepEqual(harness.fetchCalls, []);
+});
+
+test('publishes review progress to the companion add-on while blocked and clears it on unlock', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 3,
+      },
+    ],
+    ankiCount: 2,
+    companionAvailable: true,
+  });
+
+  let response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.deepEqual(harness.getCompanionProgressCalls(), [
+    {
+      active: true,
+      ruleId: 'global-time',
+      host: 'example.com',
+      label: 'All browsing',
+      done: 0,
+      required: 3,
+    },
+  ]);
+
+  harness.setAnkiCount(4);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].repsDone, 2);
+  assert.deepEqual(harness.getCompanionProgressCalls().at(-1), {
+    active: true,
+    ruleId: 'global-time',
+    host: 'example.com',
+    label: 'All browsing',
+    done: 2,
+    required: 3,
+  });
+
+  harness.setAnkiCount(5);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.deepEqual(harness.getCompanionProgressCalls().at(-1), {
+    active: false,
+  });
+});
+
+test('publishes companion progress for the next blocking rule after an unlock', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 2,
+      },
+      {
+        id: 'example-press',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'press',
+        triggerCount: 1,
+        repsRequired: 4,
+      },
+    ],
+    ankiCount: 1,
+    companionAvailable: true,
+  });
+
+  await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  await harness.send({
+    type: 'PRESS',
+    host: 'example.com',
+    count: 1,
+  });
+  assert.deepEqual(harness.getCompanionProgressCalls().at(-1), {
+    active: true,
+    ruleId: 'global-time',
+    host: 'example.com',
+    label: 'All browsing',
+    done: 0,
+    required: 2,
+  });
+
+  harness.setAnkiCount(3);
+  let response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[1].blocked, true);
+  assert.deepEqual(harness.getCompanionProgressCalls().at(-1), {
+    active: true,
+    ruleId: 'example-press',
+    host: 'example.com',
+    label: 'example.com',
+    done: 2,
+    required: 4,
+  });
 });
 
 test('CHECK_UNLOCK focuses the browser once all blocking rules unlock', async () => {
