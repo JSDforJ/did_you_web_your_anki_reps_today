@@ -38,12 +38,23 @@
   const ankiUrlInput = el('anki-url');
   const ankiKeyInput = el('anki-key');
   const ankiSyncCheckInput = el('anki-sync-before-check');
+  const statsEnabledInput = el('stats-enabled');
   const settingsMessageEl = el('settings-message');
+  const statsDisabledEl = el('stats-disabled');
+  const statsContentEl = el('stats-content');
+  const statsSinceEl = el('stats-since');
+  const statsGlobalEl = el('stats-global');
+  const statsSitesEl = el('stats-sites');
+  const statsRulesEl = el('stats-rules');
+  const statsClearButton = el('stats-clear');
+  const statsMessageEl = el('stats-message');
 
   let rules = [];
   let settings = Shared.normalizeSettings(null);
+  let statistics = Shared.createStatistics(Date.now());
   let editingRuleId = null;
   let pendingDelete = null;
+  let pendingClear = null;
   let draftThresholds = { ...DEFAULT_THRESHOLDS };
 
   function lastRuntimeError() {
@@ -179,6 +190,172 @@
     settingsMessageEl.textContent = message || '';
     settingsMessageEl.classList.toggle('error', Boolean(isError));
     settingsMessageEl.classList.toggle('success', !isError && Boolean(message));
+  }
+
+  function setStatsMessage(message, isError) {
+    statsMessageEl.hidden = !message;
+    statsMessageEl.textContent = message || '';
+    statsMessageEl.classList.toggle('error', Boolean(isError));
+    statsMessageEl.classList.toggle('success', !isError && Boolean(message));
+  }
+
+  function clearPendingClear() {
+    if (!pendingClear) return;
+    clearTimeout(pendingClear.timer);
+    if (pendingClear.button) {
+      pendingClear.button.removeAttribute('data-confirm');
+      pendingClear.button.textContent = 'Clear statistics';
+    }
+    pendingClear = null;
+  }
+
+  function statSummaryText(counters) {
+    const c = Shared.normalizeStatCounters(counters);
+    return [
+      `${Shared.formatDuration(c.activeMs)} active`,
+      `${c.clicks} clicks`,
+      `${c.pageLoads} page loads`,
+      `${c.blocks} blocks`,
+      `${Shared.formatDuration(c.blockedMs)} blocked`,
+      `${c.unlocks} unlocks`,
+      `${c.reviews} reviews`,
+    ].join(' · ');
+  }
+
+  function makeStatMetric(label, value) {
+    const metric = document.createElement('div');
+    metric.className = 'stat-metric';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'stat-label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('strong');
+    valueEl.className = 'stat-value';
+    valueEl.textContent = value;
+    metric.append(labelEl, valueEl);
+    return metric;
+  }
+
+  function makeStatItem(titleText, summaryText) {
+    const item = document.createElement('div');
+    item.className = 'stats-item';
+    const title = document.createElement('div');
+    title.className = 'stats-item-title';
+    title.textContent = titleText;
+    const summary = document.createElement('div');
+    summary.className = 'stats-item-summary';
+    summary.textContent = summaryText;
+    item.append(title, summary);
+    return item;
+  }
+
+  function renderStatistics() {
+    const enabled = settings.trackStatistics === true;
+    statsDisabledEl.hidden = enabled;
+    statsContentEl.hidden = !enabled;
+    if (!enabled) return;
+
+    const globalCounters = Shared.normalizeStatCounters(statistics.global);
+    statsSinceEl.textContent = `Tracking since ${new Date(
+      statistics.since,
+    ).toLocaleString()}`;
+
+    statsGlobalEl.textContent = '';
+    statsGlobalEl.append(
+      makeStatMetric('Active time', Shared.formatDuration(globalCounters.activeMs)),
+      makeStatMetric('Clicks', String(globalCounters.clicks)),
+      makeStatMetric('Page loads', String(globalCounters.pageLoads)),
+      makeStatMetric('Blocks', String(globalCounters.blocks)),
+      makeStatMetric(
+        'Blocked time',
+        Shared.formatDuration(globalCounters.blockedMs),
+      ),
+      makeStatMetric('Unlocks', String(globalCounters.unlocks)),
+      makeStatMetric('Reviews', String(globalCounters.reviews)),
+    );
+
+    statsSitesEl.textContent = '';
+    const siteEntries = Object.entries(statistics.sites).sort(
+      (a, b) =>
+        Shared.normalizeStatCounters(b[1]).activeMs -
+          Shared.normalizeStatCounters(a[1]).activeMs ||
+        a[0].localeCompare(b[0]),
+    );
+    if (siteEntries.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No site activity recorded yet.';
+      statsSitesEl.appendChild(empty);
+    } else {
+      for (const [site, counters] of siteEntries) {
+        statsSitesEl.appendChild(makeStatItem(site, statSummaryText(counters)));
+      }
+    }
+
+    statsRulesEl.textContent = '';
+    const ruleEntries = Object.entries(statistics.rules).sort((a, b) => {
+      const ruleA = rules.find((rule) => rule.id === a[0]);
+      const ruleB = rules.find((rule) => rule.id === b[0]);
+      const nameA = ruleA ? `${ruleName(ruleA)} ${ruleSummary(ruleA)}` : a[0];
+      const nameB = ruleB ? `${ruleName(ruleB)} ${ruleSummary(ruleB)}` : b[0];
+      return (
+        Shared.normalizeStatCounters(b[1]).activeMs -
+          Shared.normalizeStatCounters(a[1]).activeMs ||
+        nameA.localeCompare(nameB)
+      );
+    });
+    if (ruleEntries.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No rule activity recorded yet.';
+      statsRulesEl.appendChild(empty);
+    } else {
+      for (const [ruleId, counters] of ruleEntries) {
+        const rule = rules.find((candidate) => candidate.id === ruleId);
+        const title = rule
+          ? `${ruleName(rule)} — ${ruleSummary(rule)}`
+          : `Deleted rule (${ruleId})`;
+        statsRulesEl.appendChild(
+          makeStatItem(title, statSummaryText(counters)),
+        );
+      }
+    }
+  }
+
+  async function loadStatistics() {
+    const stored = await storageGet([Shared.STORAGE_KEYS.STATISTICS]);
+    statistics = Shared.normalizeStatistics(
+      stored && stored[Shared.STORAGE_KEYS.STATISTICS],
+    );
+  }
+
+  async function handleClearStatistics() {
+    if (!pendingClear) {
+      statsClearButton.setAttribute('data-confirm', 'true');
+      statsClearButton.textContent = 'Confirm clear';
+      const state = {
+        button: statsClearButton,
+        timer: null,
+      };
+      state.timer = setTimeout(() => {
+        if (pendingClear === state) {
+          pendingClear = null;
+          statsClearButton.removeAttribute('data-confirm');
+          statsClearButton.textContent = 'Clear statistics';
+        }
+      }, 3000);
+      pendingClear = state;
+      return;
+    }
+
+    clearPendingClear();
+    setStatsMessage('', false);
+    const response = await sendBackground({ type: 'CLEAR_STATISTICS' });
+    statistics =
+      response && response.statistics
+        ? Shared.normalizeStatistics(response.statistics)
+        : Shared.createStatistics(Date.now());
+    setStatsMessage('Statistics cleared.', false);
+    renderStatistics();
   }
 
   function ruleName(rule) {
@@ -604,6 +781,7 @@
     ankiUrlInput.value = settings.ankiConnectUrl;
     ankiKeyInput.value = settings.apiKey;
     ankiSyncCheckInput.checked = settings.syncBeforeAndAfter;
+    statsEnabledInput.checked = settings.trackStatistics;
   }
 
   async function handleSettingsSubmit(event) {
@@ -624,6 +802,7 @@
       ankiConnectUrl: rawUrl,
       apiKey: ankiKeyInput.value,
       syncBeforeAndAfter: ankiSyncCheckInput.checked,
+      trackStatistics: statsEnabledInput.checked,
     });
 
     try {
@@ -639,7 +818,9 @@
     ankiUrlInput.value = settings.ankiConnectUrl;
     ankiKeyInput.value = settings.apiKey;
     ankiSyncCheckInput.checked = settings.syncBeforeAndAfter;
+    statsEnabledInput.checked = settings.trackStatistics;
     setSettingsMessage('Settings saved.', false);
+    renderStatistics();
   }
 
   function wireEvents() {
@@ -705,10 +886,39 @@
     ankiSyncCheckInput.addEventListener('change', () => {
       setSettingsMessage('', false);
     });
+
+    statsEnabledInput.addEventListener('change', () => {
+      setSettingsMessage('', false);
+    });
+
+    statsClearButton.addEventListener('click', () => {
+      void handleClearStatistics();
+    });
+  }
+
+  function wireStorageChanges() {
+    if (
+      !api.storage ||
+      !api.storage.onChanged ||
+      typeof api.storage.onChanged.addListener !== 'function'
+    ) {
+      return;
+    }
+
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName && areaName !== 'local') return;
+      if (changes[Shared.STORAGE_KEYS.STATISTICS]) {
+        statistics = Shared.normalizeStatistics(
+          changes[Shared.STORAGE_KEYS.STATISTICS].newValue,
+        );
+        renderStatistics();
+      }
+    });
   }
 
   async function init() {
     wireEvents();
+    wireStorageChanges();
     resetForm();
 
     try {
@@ -723,7 +933,14 @@
       showBanner('Could not load AnkiConnect settings.');
     }
 
+    try {
+      await loadStatistics();
+    } catch {
+      showBanner('Could not load statistics.');
+    }
+
     renderRules();
+    renderStatistics();
   }
 
   void init();

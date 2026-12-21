@@ -11,12 +11,14 @@
     RULES: 'rules',
     STATE: 'runtimeState',
     SETTINGS: 'settings',
+    STATISTICS: 'statistics',
   });
 
   const DEFAULT_SETTINGS = Object.freeze({
     ankiConnectUrl: 'http://127.0.0.1:8765/',
     apiKey: '',
     syncBeforeAndAfter: true,
+    trackStatistics: false,
   });
 
   const TIMINGS = Object.freeze({
@@ -206,7 +208,73 @@
       baselineReps: null,
       blockedAt: null,
       unlockedAt: null,
+      blockedHost: '',
     };
+  }
+
+  function createStatCounters() {
+    return {
+      activeMs: 0,
+      clicks: 0,
+      pageLoads: 0,
+      blocks: 0,
+      blockedMs: 0,
+      unlocks: 0,
+      reviews: 0,
+    };
+  }
+
+  function normalizeStatCounters(raw) {
+    const counters = createStatCounters();
+    if (!raw || typeof raw !== 'object') return counters;
+
+    for (const key of Object.keys(counters)) {
+      const value = Number(raw[key]);
+      counters[key] =
+        Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    }
+    return counters;
+  }
+
+  function createStatistics(now) {
+    const timestamp = Number(now);
+    return {
+      since:
+        Number.isFinite(timestamp) && timestamp > 0
+          ? Math.floor(timestamp)
+          : Date.now(),
+      global: createStatCounters(),
+      sites: {},
+      rules: {},
+    };
+  }
+
+  function normalizeStatistics(raw) {
+    const stats = createStatistics();
+    if (!raw || typeof raw !== 'object') return stats;
+
+    const since = Number(raw.since);
+    if (Number.isFinite(since) && since > 0) {
+      stats.since = Math.floor(since);
+    }
+    stats.global = normalizeStatCounters(raw.global);
+
+    if (raw.sites && typeof raw.sites === 'object') {
+      for (const [site, counters] of Object.entries(raw.sites)) {
+        const key = normalizeHostname(site);
+        if (!key) continue;
+        stats.sites[key] = normalizeStatCounters(counters);
+      }
+    }
+
+    if (raw.rules && typeof raw.rules === 'object') {
+      for (const [ruleId, counters] of Object.entries(raw.rules)) {
+        if (!ruleId) continue;
+        stats.rules[String(ruleId)] = normalizeStatCounters(counters);
+      }
+    }
+
+    return stats;
   }
 
   function normalizeRuleState(raw) {
@@ -242,6 +310,10 @@
         typeof raw.unlockedAt === 'number' && Number.isFinite(raw.unlockedAt)
           ? raw.unlockedAt
           : null,
+      blockedHost:
+        typeof raw.blockedHost === 'string'
+          ? normalizeHostname(raw.blockedHost)
+          : '',
     };
   }
 
@@ -273,6 +345,7 @@
       ankiConnectUrl: normalizeAnkiUrl(input.ankiConnectUrl),
       apiKey: typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
       syncBeforeAndAfter: input.syncBeforeAndAfter !== false,
+      trackStatistics: input.trackStatistics === true,
     };
   }
 
@@ -346,6 +419,10 @@
     ruleTriggerCount,
     createRuleState,
     normalizeRuleState,
+    createStatCounters,
+    normalizeStatCounters,
+    createStatistics,
+    normalizeStatistics,
     isValidAnkiUrl,
     normalizeAnkiUrl,
     normalizeSettings,

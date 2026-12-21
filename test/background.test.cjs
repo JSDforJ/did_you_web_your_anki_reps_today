@@ -828,3 +828,132 @@ test('rejects invalid and unknown messages', async () => {
     false,
   );
 });
+
+test('statistics are opt-in and record global, site, and rule scopes', async () => {
+  const rules = [
+    {
+      id: 'site-time',
+      scope: 'site',
+      pattern: 'example.com',
+      trigger: 'time',
+      intervalMinutes: 1,
+      repsRequired: 2,
+    },
+    {
+      id: 'global-press',
+      scope: 'global',
+      trigger: 'press',
+      triggerCount: 5,
+      repsRequired: 100,
+    },
+  ];
+
+  const offHarness = createHarness({ rules, ankiCount: 5 });
+  await sendTicks(offHarness, 'example.com', 60000);
+  assert.equal(offHarness.store.statistics, undefined);
+
+  const harness = createHarness({
+    rules,
+    ankiCount: 5,
+    settings: {
+      ankiConnectUrl: 'http://127.0.0.1:8765/',
+      apiKey: '',
+      trackStatistics: true,
+    },
+  });
+
+  await sendTicks(harness, 'www.example.com', 60000);
+  await harness.send({
+    type: 'PRESS',
+    host: 'www.example.com',
+    count: 2,
+  });
+
+  let stats = harness.store.statistics;
+  assert.equal(stats.global.activeMs, 60000);
+  assert.equal(stats.global.clicks, 2);
+  assert.equal(stats.global.blocks, 1);
+  assert.equal(stats.sites['example.com'].activeMs, 60000);
+  assert.equal(stats.sites['example.com'].clicks, 2);
+  assert.equal(stats.sites['example.com'].blocks, 1);
+  assert.equal(stats.rules['site-time'].activeMs, 60000);
+  assert.equal(stats.rules['site-time'].blocks, 1);
+  assert.equal(stats.rules['global-press'].clicks, 2);
+  assert.equal(stats.rules['site-time'].clicks, 0);
+
+  harness.setAnkiCount(7);
+  const unlock = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'site-time',
+  });
+  assert.equal(unlock.ok, true);
+  stats = harness.store.statistics;
+  assert.equal(stats.global.unlocks, 1);
+  assert.equal(stats.global.reviews, 2);
+  assert.equal(stats.sites['example.com'].unlocks, 1);
+  assert.equal(stats.sites['example.com'].reviews, 2);
+  assert.equal(stats.rules['site-time'].unlocks, 1);
+  assert.equal(stats.rules['site-time'].reviews, 2);
+  assert.ok(stats.global.blockedMs >= 0);
+  assert.equal(stats.sites['example.com'].blockedMs, stats.global.blockedMs);
+  assert.equal(stats.rules['site-time'].blockedMs, stats.global.blockedMs);
+
+  const cleared = await harness.send({ type: 'CLEAR_STATISTICS' });
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.statistics.global.activeMs, 0);
+  assert.equal(cleared.statistics.global.blocks, 0);
+  assert.deepEqual(cleared.statistics.sites, {});
+  assert.deepEqual(cleared.statistics.rules, {});
+  assert.equal(harness.store.statistics.global.clicks, 0);
+});
+
+test('blocked time is credited to the original site and rule on unlock', async () => {
+  const blockedAt = Date.now() - 60000;
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'site-time',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 1,
+      },
+    ],
+    runtimeState: {
+      'site-time': {
+        accumulatedMs: 60000,
+        blocked: true,
+        baselineReps: 5,
+        blockedAt,
+        blockedHost: 'www.example.com',
+      },
+    },
+    ankiCount: 6,
+    settings: {
+      ankiConnectUrl: 'http://127.0.0.1:8765/',
+      apiKey: '',
+      trackStatistics: true,
+    },
+  });
+
+  const response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'site-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+
+  const stats = harness.store.statistics;
+  for (const bucket of [
+    stats.global,
+    stats.sites['example.com'],
+    stats.rules['site-time'],
+  ]) {
+    assert.ok(bucket, 'expected statistics bucket');
+    assert.ok(bucket.blockedMs >= 59000 && bucket.blockedMs < 70000);
+    assert.equal(bucket.unlocks, 1);
+    assert.equal(bucket.reviews, 1);
+  }
+});

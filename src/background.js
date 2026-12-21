@@ -49,6 +49,43 @@ async function saveStateMap(runtimeState) {
   await storageArea.set({ [Shared.STORAGE_KEYS.STATE]: runtimeState });
 }
 
+async function getStatistics() {
+  const stored = await storageArea.get(Shared.STORAGE_KEYS.STATISTICS);
+  const raw = stored && stored[Shared.STORAGE_KEYS.STATISTICS];
+  return Shared.normalizeStatistics(raw);
+}
+
+async function saveStatistics(statistics) {
+  await storageArea.set({ [Shared.STORAGE_KEYS.STATISTICS]: statistics });
+}
+
+function ensureStatBucket(map, key) {
+  if (!map || typeof map !== 'object' || !key) return null;
+  if (!map[key]) map[key] = Shared.createStatCounters();
+  return map[key];
+}
+
+function addStatValue(bucket, counter, amount) {
+  if (!bucket || !counter) return false;
+  const value = Math.floor(Number(amount));
+  if (!Number.isFinite(value) || value <= 0) return false;
+  bucket[counter] = (Number(bucket[counter]) || 0) + value;
+  return true;
+}
+
+function addToStatScopes(stats, siteKey, ruleId, counter, amount) {
+  if (!stats) return false;
+  let changed = false;
+  if (addStatValue(stats.global, counter, amount)) changed = true;
+  if (addStatValue(ensureStatBucket(stats.sites, siteKey), counter, amount)) {
+    changed = true;
+  }
+  if (addStatValue(ensureStatBucket(stats.rules, ruleId), counter, amount)) {
+    changed = true;
+  }
+  return changed;
+}
+
 async function ankiRequest(settings, action, params) {
   const controller = new AbortController();
   const timer = setTimeout(
@@ -184,6 +221,7 @@ async function handleGetStatus(message) {
 
 async function handleTrigger(message) {
   const host = typeof message.host === 'string' ? message.host : '';
+  const siteKey = Shared.normalizeHostname(host);
   const now = Date.now();
   const elapsedMs =
     message.type === 'TICK'
@@ -197,14 +235,31 @@ async function handleTrigger(message) {
       ? Math.max(0, Math.floor(Number(message.count) || 0))
       : 0;
 
+  let eventCounter = null;
+  let eventAmount = 0;
+  if (message.type === 'TICK' && elapsedMs > 0) {
+    eventCounter = 'activeMs';
+    eventAmount = elapsedMs;
+  } else if (message.type === 'PRESS' && pressCount > 0) {
+    eventCounter = 'clicks';
+    eventAmount = pressCount;
+  } else if (message.type === 'PAGE_LOAD') {
+    eventCounter = 'pageLoads';
+    eventAmount = 1;
+  }
+
   return withStateLock(async () => {
     const rules = Shared.findMatchingRules(await getRules(), host);
     if (rules.length === 0) return emptyResult();
 
+    const settings = await getSettings();
+    const stats = settings.trackStatistics ? await getStatistics() : null;
+    let statsDirty = false;
     const stateMap = await getStateMap();
     const extras = new Map();
     const newlyBlocked = [];
     let dirty = false;
+    let eventCounted = false;
 
     for (const rule of rules) {
       const state = Shared.normalizeRuleState(stateMap[rule.id]);
@@ -212,6 +267,7 @@ async function handleTrigger(message) {
       if (state.blocked) continue;
 
       let triggered = false;
+      let counted = false;
 
       if (
         rule.trigger === Shared.TRIGGERS.TIME &&
@@ -220,6 +276,7 @@ async function handleTrigger(message) {
       ) {
         state.accumulatedMs += elapsedMs;
         dirty = true;
+        counted = true;
         const intervalMs = Shared.ruleIntervalMs(rule);
         if (intervalMs > 0 && state.accumulatedMs >= intervalMs) {
           triggered = true;
@@ -231,6 +288,7 @@ async function handleTrigger(message) {
       ) {
         state.eventCount += pressCount;
         dirty = true;
+        counted = true;
         if (state.eventCount >= Shared.ruleTriggerCount(rule)) {
           triggered = true;
         }
@@ -240,19 +298,49 @@ async function handleTrigger(message) {
       ) {
         state.eventCount += 1;
         dirty = true;
+        counted = true;
         if (state.eventCount >= Shared.ruleTriggerCount(rule)) {
           triggered = true;
+        }
+      }
+
+      if (counted) {
+        eventCounted = true;
+        if (
+          stats &&
+          addStatValue(
+            ensureStatBucket(stats.rules, rule.id),
+            eventCounter,
+            eventAmount,
+          )
+        ) {
+          statsDirty = true;
         }
       }
 
       if (triggered) newlyBlocked.push({ rule, state });
     }
 
+    if (eventCounted && stats) {
+      if (addStatValue(stats.global, eventCounter, eventAmount)) {
+        statsDirty = true;
+      }
+      if (
+        addStatValue(
+          ensureStatBucket(stats.sites, siteKey),
+          eventCounter,
+          eventAmount,
+        )
+      ) {
+        statsDirty = true;
+      }
+    }
+
     if (newlyBlocked.length > 0) {
       let baselineReps = null;
       let ankiError = null;
       try {
-        baselineReps = await getTodayCount(await getSettings());
+        baselineReps = await getTodayCount(settings);
       } catch (error) {
         ankiError = errorMessage(error);
       }
@@ -261,6 +349,7 @@ async function handleTrigger(message) {
         state.blocked = true;
         state.blockedAt = now;
         state.baselineReps = baselineReps;
+        state.blockedHost = siteKey;
         extras.set(rule.id, {
           todayReps: baselineReps,
           repsDone: baselineReps === null ? null : 0,
@@ -268,11 +357,18 @@ async function handleTrigger(message) {
             baselineReps === null ? null : rule.repsRequired,
           ankiError,
         });
+        if (
+          stats &&
+          addToStatScopes(stats, siteKey, rule.id, 'blocks', 1)
+        ) {
+          statsDirty = true;
+        }
       }
       dirty = true;
     }
 
     if (dirty) await saveStateMap(stateMap);
+    if (statsDirty) await saveStatistics(stats);
     return resultFor(rules, stateMap, extras);
   });
 }
@@ -319,6 +415,7 @@ async function handleCheckUnlock(message, sender) {
     const extras = new Map();
     let dirty = false;
     let unlocked = false;
+    let statsToSave = null;
 
     let target = requestedRuleId
       ? rules.find((rule) => rule.id === requestedRuleId)
@@ -335,11 +432,12 @@ async function handleCheckUnlock(message, sender) {
       const state = Shared.normalizeRuleState(stateMap[target.id]);
       stateMap[target.id] = state;
       const now = Date.now();
+      const settings = await getSettings();
       let todayReps = null;
       let ankiError = null;
 
       try {
-        todayReps = await getTodayCount(await getSettings());
+        todayReps = await getTodayCount(settings);
       } catch (error) {
         ankiError = errorMessage(error);
       }
@@ -352,11 +450,46 @@ async function handleCheckUnlock(message, sender) {
 
         const repsDone = Math.max(0, todayReps - state.baselineReps);
         if (repsDone >= target.repsRequired) {
+          const blockedMs =
+            state.blockedAt !== null
+              ? Math.max(0, now - state.blockedAt)
+              : 0;
+          const statsSite = Shared.normalizeHostname(
+            state.blockedHost || host,
+          );
           const fresh = Shared.createRuleState();
           fresh.unlockedAt = now;
           stateMap[target.id] = fresh;
           dirty = true;
           unlocked = true;
+
+          if (settings.trackStatistics) {
+            const stats = await getStatistics();
+            let statsDirty = false;
+            if (
+              addToStatScopes(
+                stats,
+                statsSite,
+                target.id,
+                'blockedMs',
+                blockedMs,
+              )
+            ) {
+              statsDirty = true;
+            }
+            if (
+              addToStatScopes(stats, statsSite, target.id, 'unlocks', 1)
+            ) {
+              statsDirty = true;
+            }
+            if (
+              addToStatScopes(stats, statsSite, target.id, 'reviews', repsDone)
+            ) {
+              statsDirty = true;
+            }
+            if (statsDirty) statsToSave = stats;
+          }
+
           extras.set(target.id, {
             todayReps,
             repsDone,
@@ -382,6 +515,7 @@ async function handleCheckUnlock(message, sender) {
     }
 
     if (dirty) await saveStateMap(stateMap);
+    if (statsToSave) await saveStatistics(statsToSave);
     const result = resultFor(rules, stateMap, extras);
     if (unlocked && !result.rules.some((status) => status.blocked)) {
       await focusBrowser(sender);
@@ -400,6 +534,28 @@ async function handleResetRuleState(message) {
     if (!ruleId) return { ok: true };
     const stateMap = await getStateMap();
     if (Object.prototype.hasOwnProperty.call(stateMap, ruleId)) {
+      const state = Shared.normalizeRuleState(stateMap[ruleId]);
+      if (state.blocked) {
+        const settings = await getSettings();
+        if (settings.trackStatistics) {
+          const blockedMs =
+            state.blockedAt !== null
+              ? Math.max(0, Date.now() - state.blockedAt)
+              : 0;
+          const stats = await getStatistics();
+          if (
+            addToStatScopes(
+              stats,
+              state.blockedHost,
+              ruleId,
+              'blockedMs',
+              blockedMs,
+            )
+          ) {
+            await saveStatistics(stats);
+          }
+        }
+      }
       delete stateMap[ruleId];
       await saveStateMap(stateMap);
     }
@@ -438,6 +594,28 @@ async function handleOpenAnki() {
     error:
       'Could not focus Anki. Make sure Anki is running with the optional Anki Gate Companion add-on installed and enabled.',
   };
+}
+
+async function handleClearStatistics() {
+  return withStateLock(async () => {
+    const now = Date.now();
+    const statistics = Shared.createStatistics(now);
+    const stateMap = await getStateMap();
+    let stateDirty = false;
+
+    for (const ruleId of Object.keys(stateMap)) {
+      const state = Shared.normalizeRuleState(stateMap[ruleId]);
+      if (state.blocked && state.blockedAt !== null) {
+        state.blockedAt = now;
+        stateMap[ruleId] = state;
+        stateDirty = true;
+      }
+    }
+
+    if (stateDirty) await saveStateMap(stateMap);
+    await saveStatistics(statistics);
+    return { ok: true, statistics };
+  });
 }
 
 async function handleOpenPopup() {
@@ -479,6 +657,8 @@ async function handleMessage(message, sender) {
       return handleCheckUnlock(message, sender);
     case 'RESET_RULE_STATE':
       return handleResetRuleState(message);
+    case 'CLEAR_STATISTICS':
+      return handleClearStatistics();
     case 'OPEN_ANKI':
       return handleOpenAnki();
     case 'OPEN_POPUP':

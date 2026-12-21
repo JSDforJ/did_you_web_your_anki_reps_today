@@ -181,9 +181,15 @@ test('rule helpers handle intervals, trigger counts, and state defaults', () => 
     baselineReps: null,
     blockedAt: null,
     unlockedAt: null,
+    blockedHost: '',
   });
   assert.deepEqual(
-    Shared.normalizeRuleState({ accumulatedMs: 12000, eventCount: 9, blocked: true }),
+    Shared.normalizeRuleState({
+      accumulatedMs: 12000,
+      eventCount: 9,
+      blocked: true,
+      blockedHost: 'www.Example.com',
+    }),
     {
       accumulatedMs: 12000,
       eventCount: 9,
@@ -191,8 +197,63 @@ test('rule helpers handle intervals, trigger counts, and state defaults', () => 
       baselineReps: null,
       blockedAt: null,
       unlockedAt: null,
+      blockedHost: 'example.com',
     },
   );
+});
+
+test('normalizes statistics counters and scopes', () => {
+  assert.equal(Shared.DEFAULT_SETTINGS.trackStatistics, false);
+  assert.deepEqual(Shared.createStatCounters(), {
+    activeMs: 0,
+    clicks: 0,
+    pageLoads: 0,
+    blocks: 0,
+    blockedMs: 0,
+    unlocks: 0,
+    reviews: 0,
+  });
+  assert.deepEqual(
+    Shared.normalizeStatCounters({
+      activeMs: 1234.9,
+      clicks: -3,
+      pageLoads: '2',
+      blocks: 1,
+      blockedMs: 5000,
+      unlocks: 2,
+      reviews: 4,
+    }),
+    {
+      activeMs: 1234,
+      clicks: 0,
+      pageLoads: 2,
+      blocks: 1,
+      blockedMs: 5000,
+      unlocks: 2,
+      reviews: 4,
+    },
+  );
+
+  const stats = Shared.normalizeStatistics({
+    since: 1700000000000,
+    global: { clicks: 3 },
+    sites: { 'WWW.Example.com': { activeMs: 9000 } },
+    rules: { r1: { blocks: 2 } },
+  });
+  assert.equal(stats.since, 1700000000000);
+  assert.equal(stats.global.clicks, 3);
+  assert.deepEqual(stats.sites, {
+    'example.com': {
+      activeMs: 9000,
+      clicks: 0,
+      pageLoads: 0,
+      blocks: 0,
+      blockedMs: 0,
+      unlocks: 0,
+      reviews: 0,
+    },
+  });
+  assert.equal(stats.rules.r1.blocks, 2);
 });
 
 test('describes triggers and scopes', () => {

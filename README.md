@@ -77,9 +77,20 @@ Firefox does not support `version_name`, so its manifest uses the numeric versio
 1. In Anki, install the **AnkiConnect** add-on (add-on code `2055492159`).
 2. Restart Anki and leave it running while you browse.
 3. Open the Anki Gate popup by clicking the toolbar icon.
-4. Expand **AnkiConnect settings** and confirm the URL is `http://127.0.0.1:8765/` (or your local AnkiConnect address). Add an API key only if your AnkiConnect configuration requires one. **Sync Anki before and after checking reviews** is on by default; it syncs your collection with AnkiWeb before and after each review-count check, and can be turned off if you do not use AnkiWeb sync.
+4. Expand **Settings** and confirm the URL is `http://127.0.0.1:8765/` (or your local AnkiConnect address). Add an API key only if your AnkiConnect configuration requires one. **Sync Anki before and after checking reviews** is on by default; it syncs your collection with AnkiWeb before and after each review-count check, and can be turned off if you do not use AnkiWeb sync.
+5. Optionally turn on **Track statistics (opt-in)** in **Settings** to collect local counters. Statistics stay off until you enable them.
 
 Anki Gate only accepts local AnkiConnect URLs (`127.0.0.1` or `localhost`).
+
+## Statistics
+
+Statistics are opt-in. When enabled in **Settings**, Anki Gate records counters at three scopes:
+
+- **Global** — across all browsing.
+- **Per site** — for each normalized hostname (for example, `www.example.com` is grouped under `example.com`).
+- **Per rule** — for each rule ID, including rules that were later deleted.
+
+The counters are active browsing time (time rules), mouse/touch clicks (click rules), page loads (page-load rules), blocks, blocked time, unlocks, and Anki reviews completed to unlock. Open the **Statistics** section in the popup to view them; **Clear statistics** resets all counters after a confirmation click. Statistics are stored only in local extension storage and are never sent anywhere.
 
 ## Rules
 
@@ -109,7 +120,7 @@ If AnkiConnect is unreachable, the overlay stays up and shows the error so you c
 
 ## Permissions and privacy
 
-- Anki Gate stores rules and settings in the browser's local extension storage.
+- Anki Gate stores rules, settings, and (if you opt in) statistics in the browser's local extension storage. Statistics never leave your browser.
 - It reads page activity and page loads so content scripts can count time, clicks, and page loads for matching rules.
 - Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server, and to ask the optional local companion add-on at `127.0.0.1:8766` to focus the Anki window. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
 
@@ -122,8 +133,8 @@ npm run build     # builds dist/chrome and dist/firefox
 
 Source layout:
 
-- `src/shared.js` — rule validation, matching, formatting, and shared constants.
-- `src/background.js` — rule state, trigger accounting, AnkiConnect requests, message handling.
+- `src/shared.js` — rule validation, matching, formatting, statistics schemas, and shared constants.
+- `src/background.js` — rule state, trigger accounting, opt-in statistics recording, AnkiConnect requests, message handling.
 - `src/content.js` / `src/content.css` — triggers, overlay, and countdown/unlock polling.
 - `src/popup.html` / `src/popup.css` / `src/popup.js` — toolbar popup UI.
 - `manifests/` — Chrome and Firefox manifest templates.

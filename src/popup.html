@@ -113,7 +113,7 @@
 
       <details class="section settings">
         <summary>
-          <span>AnkiConnect settings</span>
+          <span>Settings</span>
           <span class="chevron" aria-hidden="true">⌄</span>
         </summary>
 
@@ -147,6 +147,16 @@
             Syncs with AnkiWeb before and after each review-count check.
           </p>
 
+          <label class="checkbox-field">
+            <input id="stats-enabled" type="checkbox" />
+            <span>Track statistics (opt-in)</span>
+          </label>
+          <p class="hint">
+            Counts active browsing time, clicks, page loads, blocks, blocked time,
+            unlocks, and reviews globally, per site, and per rule. Stored locally;
+            nothing is sent anywhere.
+          </p>
+
           <p class="hint">
             Local addresses only. Keep Anki open with the AnkiConnect add-on enabled.
           </p>
@@ -158,6 +168,45 @@
             </button>
           </div>
         </form>
+      </details>
+
+      <details id="statistics-section" class="section settings statistics">
+        <summary>
+          <span>Statistics</span>
+          <span class="chevron" aria-hidden="true">⌄</span>
+        </summary>
+
+        <div class="stats-body">
+          <p id="stats-disabled" class="hint">
+            Enable “Track statistics” in Settings to start collecting stats.
+          </p>
+
+          <div id="stats-content" hidden>
+            <p id="stats-since" class="hint"></p>
+            <div id="stats-global" class="stats-grid"></div>
+
+            <div class="stats-block">
+              <h3>Per site</h3>
+              <div id="stats-sites" class="stats-list"></div>
+            </div>
+
+            <div class="stats-block">
+              <h3>Per rule</h3>
+              <div id="stats-rules" class="stats-list"></div>
+            </div>
+
+            <div class="stats-actions">
+              <button
+                id="stats-clear"
+                class="button button-ghost button-small button-danger-ghost"
+                type="button"
+              >
+                Clear statistics
+              </button>
+              <span id="stats-message" class="message" role="status" hidden></span>
+            </div>
+          </div>
+        </div>
       </details>
     </main>
   </body>
