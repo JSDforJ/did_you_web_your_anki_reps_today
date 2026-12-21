@@ -15,6 +15,7 @@
   let tickTimer = null;
   let pollTimer = null;
   let pollInFlight = false;
+  let pollQueued = false;
   let tickInFlight = false;
   let lastTickAt = 0;
   let pressCount = 0;
@@ -372,7 +373,14 @@
   }
 
   async function pollOnce() {
-    if (pollInFlight || !blockedStatus) return;
+    if (!blockedStatus) {
+      pollQueued = false;
+      return;
+    }
+    if (pollInFlight) {
+      pollQueued = true;
+      return;
+    }
     pollInFlight = true;
     const ruleId = blockedStatus.id;
 
@@ -389,6 +397,10 @@
       // Keep the overlay and try again on the next poll.
     } finally {
       pollInFlight = false;
+      if (pollQueued) {
+        pollQueued = false;
+        if (blockedStatus) void pollOnce();
+      }
     }
   }
 
@@ -626,6 +638,14 @@
           changes[Shared.STORAGE_KEYS.RULES]
         ) {
           void refreshStatus();
+        }
+      });
+    }
+
+    if (api.runtime.onMessage) {
+      api.runtime.onMessage.addListener((message) => {
+        if (message && message.type === 'REVIEWS_UPDATED') {
+          void pollOnce();
         }
       });
     }

@@ -43,6 +43,7 @@ PORT = 8766
 POLL_INTERVAL_MS = 100
 
 _requests = queue.SimpleQueue()
+_review_event = threading.Event()
 _timer = None
 _server = None
 _progress_label = None
@@ -174,9 +175,20 @@ def _poll_requests() -> None:
             _update_progress(payload)
 
 
+def _on_reviewer_did_answer_card(reviewer, card, ease) -> None:
+    _review_event.set()
+
+
 class _RequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        if self.path.split("?", 1)[0] != "/show":
+        path = self.path.split("?", 1)[0]
+        if path == "/wait":
+            reviewed = _review_event.wait(timeout=20.0)
+            if reviewed:
+                _review_event.clear()
+            self._respond({"ok": True, "reviewed": reviewed})
+            return
+        if path != "/show":
             self.send_error(404)
             return
         _requests.put(("show", None))
@@ -219,7 +231,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self._send_cors_headers()
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -258,3 +273,4 @@ def _start() -> None:
 
 
 gui_hooks.main_window_did_init.append(_start)
+gui_hooks.reviewer_did_answer_card.append(_on_reviewer_did_answer_card)

@@ -16,7 +16,7 @@ When a rule triggers, the page is covered and any playing videos or audio are pa
 2. Download the artifact for your browser:
    - **Chrome / Chromium** — download **anki-gate-chrome** and unzip it to get `anki-gate-chrome.crx`. Open `chrome://extensions`, turn on **Developer mode**, and drag `anki-gate-chrome.crx` onto the page. If your Chrome build blocks non-Web Store CRX files, use the unpacked build from source below.
    - **Firefox** — download **anki-gate-firefox** and unzip it. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select the `manifest.json` file at the root of the extracted folder. Temporary add-ons are removed when Firefox restarts; for a permanent install, submit or sign the extension through AMO or your normal Firefox add-on flow.
-3. Optional: download **anki-gate-companion**, then install `anki-gate-companion.ankiaddon` through **Anki → Tools → Add-ons → Install from file…** and restart Anki. This companion add-on is needed for **Open Anki** to focus and raise the existing Anki main window without changing your current Anki screen, and it shows your required review progress inside Anki while a site is blocked. Without it, **Open Anki** shows a message asking you to install the companion add-on instead of navigating Anki, and review progress is not shown inside Anki.
+3. Optional: download **anki-gate-companion**, then install `anki-gate-companion.ankiaddon` through **Anki → Tools → Add-ons → Install from file…** and restart Anki. This companion add-on is needed for **Open Anki** to focus and raise the existing Anki main window without changing your current Anki screen, and it shows your required review progress inside Anki while a site is blocked. It also tells the browser as soon as you answer a review, so the page unlocks immediately when the required reviews are completed instead of waiting for the next poll. Without it, **Open Anki** shows a message asking you to install the companion add-on instead of navigating Anki, and review progress is not shown inside Anki.
 4. Continue with [Anki setup](#anki-setup).
 
 ### Build and load from source
@@ -44,7 +44,7 @@ For a permanent Firefox install, package or sign `dist/firefox` through the norm
 
 #### Optional companion Anki add-on
 
-The companion add-on is optional. It lets **Open Anki** focus the main Anki window without changing your current screen, and it displays review progress (for example `2 / 5 reviews done`) inside Anki while a site is blocked. Package the files in `anki-addon/` and install the result through **Anki → Tools → Add-ons → Install from file…**:
+The companion add-on is optional. It lets **Open Anki** focus the main Anki window without changing your current screen, and it displays review progress (for example `2 / 5 reviews done`) inside Anki while a site is blocked, and notifies the extension immediately after each answered review so blocked pages check again without waiting for the next poll. Package the files in `anki-addon/` and install the result through **Anki → Tools → Add-ons → Install from file…**:
 
 ```bash
 (cd anki-addon && zip ../anki-gate-companion.ankiaddon __init__.py manifest.json LICENSE)
@@ -122,7 +122,7 @@ If AnkiConnect is unreachable, the overlay stays up and shows the error so you c
 
 - Anki Gate stores rules, settings, and (if you opt in) statistics in the browser's local extension storage. Statistics never leave your browser.
 - It reads page activity and page loads so content scripts can count time, clicks, and page loads for matching rules.
-- Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server, and to tell the optional local companion add-on at `127.0.0.1:8766` to focus the Anki window and show review progress. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
+- Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server, and to tell the optional local companion add-on at `127.0.0.1:8766` to focus the Anki window, show review progress, and wait for immediate review-answer notifications. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
 
 ## Development
 
@@ -138,7 +138,7 @@ Source layout:
 - `src/content.js` / `src/content.css` — triggers, overlay, and countdown/unlock polling.
 - `src/popup.html` / `src/popup.css` / `src/popup.js` — toolbar popup UI.
 - `manifests/` — Chrome and Firefox manifest templates.
-- `anki-addon/` — optional Anki Gate companion add-on for raising Anki's main window and displaying review progress.
+- `anki-addon/` — optional Anki Gate companion add-on for raising Anki's main window, displaying review progress, and notifying the extension immediately after answered reviews.
 
 ## License
 

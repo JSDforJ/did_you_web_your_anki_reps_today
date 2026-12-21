@@ -30,10 +30,14 @@ function createHarness(options = {}) {
   let ankiError = null;
   let companionAvailable = options.companionAvailable ?? false;
   let companionCalls = 0;
+  let companionWaitCalls = 0;
   const companionProgressCalls = [];
+  const companionWaiters = [];
   let openPopupCalls = 0;
   let windowCreateCalls = 0;
   const tabUpdateCalls = [];
+  const tabQueryCalls = [];
+  const tabMessageCalls = [];
   const windowUpdateCalls = [];
   const fetchCalls = [];
 
@@ -80,6 +84,13 @@ function createHarness(options = {}) {
         },
       },
       tabs: {
+        query: async (queryInfo) => {
+          tabQueryCalls.push(queryInfo);
+          return options.tabs ?? [{ id: 1 }, { id: 2 }];
+        },
+        sendMessage: async (tabId, message) => {
+          tabMessageCalls.push({ tabId, message });
+        },
         update: async (tabId, props) => {
           tabUpdateCalls.push({ tabId, props });
         },
@@ -94,6 +105,40 @@ function createHarness(options = {}) {
       },
     },
     fetch: async (url, init) => {
+      if (String(url) === 'http://127.0.0.1:8766/wait') {
+        companionCalls += 1;
+        companionWaitCalls += 1;
+        if (!companionAvailable) throw new Error('Failed to fetch');
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const waiter = {
+            resolve: (reviewed) => {
+              if (settled) return;
+              settled = true;
+              resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({ ok: true, reviewed }),
+              });
+            },
+          };
+          companionWaiters.push(waiter);
+          const signal = init && init.signal;
+          if (signal) {
+            const onAbort = () => {
+              if (settled) return;
+              settled = true;
+              const index = companionWaiters.indexOf(waiter);
+              if (index >= 0) companionWaiters.splice(index, 1);
+              const error = new Error('Aborted');
+              error.name = 'AbortError';
+              reject(error);
+            };
+            if (signal.aborted) onAbort();
+            else signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+      }
       if (String(url).startsWith('http://127.0.0.1:8766/')) {
         companionCalls += 1;
         if (
@@ -170,16 +215,31 @@ function createHarness(options = {}) {
     },
     getAnkiError: () => ankiError,
     getCompanionCalls: () => companionCalls,
+    getCompanionWaitCalls: () => companionWaitCalls,
     getCompanionProgressCalls: () =>
       JSON.parse(JSON.stringify(companionProgressCalls)),
+    emitCompanionReview: (reviewed = true) => {
+      const waiters = companionWaiters.splice(0);
+      for (const waiter of waiters) waiter.resolve(reviewed);
+    },
     setCompanionAvailable: (value) => {
       companionAvailable = value;
     },
+    getTabQueryCalls: () => JSON.parse(JSON.stringify(tabQueryCalls)),
+    getTabMessageCalls: () => JSON.parse(JSON.stringify(tabMessageCalls)),
     getOpenPopupCalls: () => openPopupCalls,
     getWindowCreateCalls: () => windowCreateCalls,
     getTabUpdateCalls: () => JSON.parse(JSON.stringify(tabUpdateCalls)),
     getWindowUpdateCalls: () => JSON.parse(JSON.stringify(windowUpdateCalls)),
   };
+}
+
+async function waitForCompanionWait(harness, minimum = 1) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (harness.getCompanionWaitCalls() >= minimum) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error('companion long-poll request was not started');
 }
 
 async function sendTicks(harness, host, totalMs) {
@@ -833,6 +893,67 @@ test('publishes review progress to the companion add-on while blocked and clears
   assert.deepEqual(harness.getCompanionProgressCalls().at(-1), {
     active: false,
   });
+});
+
+test('notifies tabs immediately when the companion add-on reports an answered review', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 2,
+      },
+    ],
+    ankiCount: 1,
+    companionAvailable: true,
+  });
+
+  let response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+
+  await waitForCompanionWait(harness);
+  harness.emitCompanionReview(true);
+  await waitForCompanionWait(harness, 2);
+
+  assert.deepEqual(harness.getTabQueryCalls(), [{}]);
+  assert.deepEqual(harness.getTabMessageCalls(), [
+    { tabId: 1, message: { type: 'REVIEWS_UPDATED' } },
+    { tabId: 2, message: { type: 'REVIEWS_UPDATED' } },
+  ]);
+});
+
+test('does not notify tabs when the companion add-on wait reports no review', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 2,
+      },
+    ],
+    ankiCount: 1,
+    companionAvailable: true,
+  });
+
+  await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  await waitForCompanionWait(harness);
+  harness.emitCompanionReview(false);
+  await waitForCompanionWait(harness, 2);
+
+  assert.deepEqual(harness.getTabQueryCalls(), []);
+  assert.deepEqual(harness.getTabMessageCalls(), []);
 });
 
 test('publishes companion progress for the next blocking rule after an unlock', async () => {

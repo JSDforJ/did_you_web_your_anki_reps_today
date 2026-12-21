@@ -7,7 +7,13 @@ const api = globalThis.browser ?? globalThis.chrome;
 const storageArea = api.storage.local;
 const COMPANION_URL = 'http://127.0.0.1:8766/show';
 const COMPANION_PROGRESS_URL = 'http://127.0.0.1:8766/progress';
+const COMPANION_WAIT_URL = 'http://127.0.0.1:8766/wait';
 const COMPANION_TIMEOUT_MS = 800;
+const COMPANION_WAIT_TIMEOUT_MS = 25000;
+
+let companionWatchRunning = false;
+let companionWatchController = null;
+let companionWatchGeneration = 0;
 
 let stateQueue = Promise.resolve();
 
@@ -602,22 +608,148 @@ async function sendCompanionProgress(payload) {
   );
 
   try {
-    await fetch(COMPANION_PROGRESS_URL, {
+    const response = await fetch(COMPANION_PROGRESS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       cache: 'no-store',
       signal: controller.signal,
     });
+    return Boolean(response && response.ok);
   } catch {
     // The companion add-on is optional.
+    return false;
   } finally {
     clearTimeout(timer);
   }
 }
 
+function stopCompanionWatch() {
+  companionWatchRunning = false;
+  companionWatchGeneration += 1;
+  const controller = companionWatchController;
+  companionWatchController = null;
+  if (controller) {
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors.
+    }
+  }
+}
+
 function pushCompanionProgress(payload) {
-  void sendCompanionProgress(payload);
+  void sendCompanionProgress(payload).then((ok) => {
+    if (!ok) return;
+    if (payload && payload.active === true) {
+      void startCompanionWatch();
+    } else if (payload && payload.active === false) {
+      stopCompanionWatch();
+    }
+  });
+}
+
+async function notifyBlockedTabs() {
+  const stateMap = await getStateMap();
+  const hasBlocked = Object.values(stateMap).some(
+    (state) => state && state.blocked === true,
+  );
+  if (!hasBlocked) return;
+  if (!api.tabs || typeof api.tabs.query !== 'function') return;
+  if (typeof api.tabs.sendMessage !== 'function') return;
+
+  let tabs;
+  try {
+    tabs = await api.tabs.query({});
+  } catch {
+    return;
+  }
+  if (!Array.isArray(tabs)) return;
+
+  await Promise.all(
+    tabs.map((tab) => {
+      if (!tab || typeof tab.id !== 'number') return undefined;
+      try {
+        return Promise.resolve(
+          api.tabs.sendMessage(tab.id, { type: 'REVIEWS_UPDATED' }),
+        ).catch(() => undefined);
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+}
+
+async function startCompanionWatch() {
+  if (companionWatchRunning) return;
+  companionWatchRunning = true;
+  const generation = ++companionWatchGeneration;
+
+  try {
+    while (
+      companionWatchRunning &&
+      companionWatchGeneration === generation
+    ) {
+      const controller = new AbortController();
+      companionWatchController = controller;
+      const timer = setTimeout(
+        () => controller.abort(),
+        COMPANION_WAIT_TIMEOUT_MS,
+      );
+      if (timer && typeof timer.unref === 'function') timer.unref();
+
+      let status = 0;
+      let payload = null;
+      try {
+        const response = await fetch(COMPANION_WAIT_URL, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        status =
+          response && typeof response.status === 'number'
+            ? response.status
+            : 0;
+        if (response && response.ok) {
+          try {
+            payload = await response.json();
+          } catch {
+            payload = null;
+          }
+        }
+      } catch {
+        payload = null;
+      } finally {
+        clearTimeout(timer);
+        if (companionWatchController === controller) {
+          companionWatchController = null;
+        }
+      }
+
+      if (
+        !companionWatchRunning ||
+        companionWatchGeneration !== generation
+      ) {
+        break;
+      }
+      if (status === 404) {
+        companionWatchRunning = false;
+        break;
+      }
+      if (!payload) {
+        companionWatchRunning = false;
+        break;
+      }
+      if (payload.reviewed === true) {
+        await notifyBlockedTabs();
+      }
+    }
+  } finally {
+    if (companionWatchGeneration === generation) {
+      companionWatchRunning = false;
+      companionWatchController = null;
+    }
+  }
 }
 
 function pushProgressForActiveRule(rules, stateMap, host, extras, todayReps) {
