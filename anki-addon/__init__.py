@@ -32,11 +32,12 @@ from __future__ import annotations
 import json
 import queue
 import threading
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import aqt
 from aqt import gui_hooks
-from aqt.qt import QLabel, QTimer
+from aqt.qt import QTimer
 
 HOST = "127.0.0.1"
 PORT = 8766
@@ -46,8 +47,15 @@ _requests = queue.SimpleQueue()
 _review_event = threading.Event()
 _timer = None
 _server = None
-_progress_label = None
-_status_bar_shown_by_us = False
+_progress_state = None
+
+_PROGRESS_STYLE = (
+    "align-items: center; gap: 6px; margin: 6px 12px 0 0;"
+    " padding: 2px 8px; border: 1px solid var(--border-subtle);"
+    " border-radius: 999px; background: var(--canvas-glass);"
+    " color: var(--fg-subtle); font-size: 12px; font-weight: 500;"
+    " line-height: 1.2; white-space: nowrap;"
+)
 
 
 def _activate_main_window() -> None:
@@ -63,60 +71,68 @@ def _activate_main_window() -> None:
         pass
 
 
-def _ensure_progress_label():
-    global _progress_label
-    if _progress_label is not None:
-        return _progress_label
-
-    window = aqt.mw
-    if window is None:
-        return None
-
-    label = QLabel(window)
-    label.setStyleSheet(
-        "QLabel {"
-        " padding: 4px 10px;"
-        " border-radius: 6px;"
-        " background-color: #0f766e;"
-        " color: #ffffff;"
-        " font-weight: 600;"
-        " }"
+def _progress_html(state) -> str:
+    text = escape(state["text"]) if state else ""
+    tooltip = escape(state["tooltip"], quote=True) if state else "Anki Gate"
+    display = "inline-flex" if state else "none"
+    return (
+        f'<span id="anki-gate-progress" title="{tooltip}"'
+        f' style="display: {display}; {_PROGRESS_STYLE}">'
+        '<span aria-hidden="true" style="width: 5px; height: 5px;'
+        ' border-radius: 50%; background: currentColor; opacity: 0.6;">'
+        "</span>"
+        '<span class="anki-gate-progress-text">'
+        f"{text}</span></span>"
     )
-    label.setVisible(False)
-    window.statusBar().addPermanentWidget(label)
-    _progress_label = label
-    return label
 
 
-def _show_progress_label(label) -> None:
-    global _status_bar_shown_by_us
+def _add_progress_to_toolbar(content, toolbar) -> None:
+    content.append(_progress_html(_progress_state))
+
+
+def _apply_progress_to_toolbar() -> None:
     window = aqt.mw
     if window is None:
         return
-    status_bar = window.statusBar()
-    if not status_bar.isVisible():
-        _status_bar_shown_by_us = True
-    status_bar.show()
-    label.setVisible(True)
-
-
-def _hide_progress_label() -> None:
-    global _status_bar_shown_by_us
-    if _progress_label is None:
+    toolbar_web = getattr(window, "toolbarWeb", None)
+    if toolbar_web is None or not hasattr(toolbar_web, "eval"):
         return
-    _progress_label.setVisible(False)
-    window = aqt.mw
-    if window is not None and _status_bar_shown_by_us:
-        window.statusBar().hide()
-        _status_bar_shown_by_us = False
+
+    state = _progress_state
+    if state is None:
+        script = (
+            "(() => {"
+            " const el = document.getElementById('anki-gate-progress');"
+            " if (el) el.style.display = 'none';"
+            " })();"
+        )
+    else:
+        tooltip = json.dumps(state["tooltip"])
+        text = json.dumps(state["text"])
+        script = (
+            "(() => {"
+            " const el = document.getElementById('anki-gate-progress');"
+            " if (!el) return;"
+            f" el.title = {tooltip};"
+            " el.style.display = 'inline-flex';"
+            " const text = el.querySelector('.anki-gate-progress-text');"
+            f" if (text) text.textContent = {text};"
+            " })();"
+        )
+    try:
+        toolbar_web.eval(script)
+    except Exception:
+        pass
 
 
 def _update_progress(payload: dict) -> None:
+    global _progress_state
     if not isinstance(payload, dict):
         return
 
     if payload.get("active") is not True:
-        _hide_progress_label()
+        _progress_state = None
+        _apply_progress_to_toolbar()
         return
 
     try:
@@ -139,20 +155,16 @@ def _update_progress(payload: dict) -> None:
 
     unit = "review" if required == 1 else "reviews"
     if done is None:
-        text = f"Anki Gate — {label_text}: {required} {unit} needed"
+        display_text = f"Anki Gate · {required} needed"
+        tooltip = f"Anki Gate — {label_text}: {required} {unit} needed"
     else:
-        text = (
+        display_text = f"Anki Gate · {done} / {required}"
+        tooltip = (
             f"Anki Gate — {label_text}: {done} / {required} {unit} done"
         )
 
-    label = _ensure_progress_label()
-    if label is None:
-        return
-    label.setText(text)
-    label.setToolTip(
-        "Anki Gate: finish the required Anki reviews to continue browsing."
-    )
-    _show_progress_label(label)
+    _progress_state = {"text": display_text, "tooltip": tooltip}
+    _apply_progress_to_toolbar()
 
 
 def _poll_requests() -> None:
@@ -274,3 +286,7 @@ def _start() -> None:
 
 gui_hooks.main_window_did_init.append(_start)
 gui_hooks.reviewer_did_answer_card.append(_on_reviewer_did_answer_card)
+if hasattr(gui_hooks, "top_toolbar_will_set_right_tray_content"):
+    gui_hooks.top_toolbar_will_set_right_tray_content.append(
+        _add_progress_to_toolbar
+    )
