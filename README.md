@@ -103,7 +103,7 @@ Each rule has:
 
 ### Unlocking
 
-When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately. If sync-before-and-after-checking is enabled, each of these checks syncs Anki with AnkiWeb before and after reading your review count.
+When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically; once all blocking rules on that page are cleared, Anki Gate brings the browser window and that tab back to the front. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately. If sync-before-and-after-checking is enabled, each of these checks syncs Anki with AnkiWeb before and after reading your review count.
 
 If AnkiConnect is unreachable, the overlay stays up and shows the error so you can open Anki and try again.
 

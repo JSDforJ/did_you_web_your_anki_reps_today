@@ -32,6 +32,8 @@ function createHarness(options = {}) {
   let companionCalls = 0;
   let openPopupCalls = 0;
   let windowCreateCalls = 0;
+  const tabUpdateCalls = [];
+  const windowUpdateCalls = [];
   const fetchCalls = [];
 
   const context = {
@@ -76,9 +78,17 @@ function createHarness(options = {}) {
           openPopupCalls += 1;
         },
       },
+      tabs: {
+        update: async (tabId, props) => {
+          tabUpdateCalls.push({ tabId, props });
+        },
+      },
       windows: {
         create: async () => {
           windowCreateCalls += 1;
+        },
+        update: async (windowId, props) => {
+          windowUpdateCalls.push({ windowId, props });
         },
       },
     },
@@ -121,13 +131,13 @@ function createHarness(options = {}) {
   vm.runInContext(sharedSource, context, { filename: 'shared.js' });
   vm.runInContext(backgroundSource, context, { filename: 'background.js' });
 
-  function send(message) {
+  function send(message, sender = {}) {
     return new Promise((resolve, reject) => {
       if (!listener) {
         reject(new Error('background listener was not registered'));
         return;
       }
-      const returned = listener(message, {}, (response) => {
+      const returned = listener(message, sender, (response) => {
         resolve(
           response === undefined
             ? response
@@ -157,6 +167,8 @@ function createHarness(options = {}) {
     },
     getOpenPopupCalls: () => openPopupCalls,
     getWindowCreateCalls: () => windowCreateCalls,
+    getTabUpdateCalls: () => JSON.parse(JSON.stringify(tabUpdateCalls)),
+    getWindowUpdateCalls: () => JSON.parse(JSON.stringify(windowUpdateCalls)),
   };
 }
 
@@ -750,6 +762,62 @@ test('OPEN_ANKI raises Anki via companion add-on without navigating', async () =
   assert.match(response.error, /companion add-on/i);
   assert.equal(harness.getCompanionCalls(), 1);
   assert.deepEqual(harness.fetchCalls, []);
+});
+
+test('CHECK_UNLOCK focuses the browser once all blocking rules unlock', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'site-time-one',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 1,
+      },
+      {
+        id: 'site-time-two',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 1,
+      },
+    ],
+    ankiCount: 0,
+  });
+
+  let response = await sendTicks(harness, 'example.com', 60000);
+  assert.equal(response.rules.every((rule) => rule.blocked), true);
+
+  harness.setAnkiCount(1);
+  const sender = { tab: { id: 42, windowId: 7 } };
+  response = await harness.send(
+    { type: 'CHECK_UNLOCK', host: 'example.com', ruleId: 'site-time-one' },
+    sender,
+  );
+  assert.equal(
+    response.rules.find((rule) => rule.id === 'site-time-one').blocked,
+    false,
+  );
+  assert.equal(
+    response.rules.find((rule) => rule.id === 'site-time-two').blocked,
+    true,
+  );
+  assert.deepEqual(harness.getTabUpdateCalls(), []);
+  assert.deepEqual(harness.getWindowUpdateCalls(), []);
+
+  response = await harness.send(
+    { type: 'CHECK_UNLOCK', host: 'example.com', ruleId: 'site-time-two' },
+    sender,
+  );
+  assert.equal(response.rules.every((rule) => !rule.blocked), true);
+  assert.deepEqual(harness.getTabUpdateCalls(), [
+    { tabId: 42, props: { active: true } },
+  ]);
+  assert.deepEqual(harness.getWindowUpdateCalls(), [
+    { windowId: 7, props: { focused: true } },
+  ]);
 });
 
 test('rejects invalid and unknown messages', async () => {

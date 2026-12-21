@@ -277,7 +277,36 @@ async function handleTrigger(message) {
   });
 }
 
-async function handleCheckUnlock(message) {
+async function focusBrowser(sender) {
+  const tab = sender && sender.tab;
+  if (!tab) return;
+
+  if (
+    typeof tab.id === 'number' &&
+    api.tabs &&
+    typeof api.tabs.update === 'function'
+  ) {
+    try {
+      await api.tabs.update(tab.id, { active: true });
+    } catch {
+      // The tab may have been closed before unlocking finished.
+    }
+  }
+
+  if (
+    typeof tab.windowId === 'number' &&
+    api.windows &&
+    typeof api.windows.update === 'function'
+  ) {
+    try {
+      await api.windows.update(tab.windowId, { focused: true });
+    } catch {
+      // The window may have been closed before unlocking finished.
+    }
+  }
+}
+
+async function handleCheckUnlock(message, sender) {
   const host = typeof message.host === 'string' ? message.host : '';
   const requestedRuleId =
     typeof message.ruleId === 'string' ? message.ruleId : '';
@@ -289,6 +318,7 @@ async function handleCheckUnlock(message) {
     const stateMap = await getStateMap();
     const extras = new Map();
     let dirty = false;
+    let unlocked = false;
 
     let target = requestedRuleId
       ? rules.find((rule) => rule.id === requestedRuleId)
@@ -326,6 +356,7 @@ async function handleCheckUnlock(message) {
           fresh.unlockedAt = now;
           stateMap[target.id] = fresh;
           dirty = true;
+          unlocked = true;
           extras.set(target.id, {
             todayReps,
             repsDone,
@@ -351,7 +382,11 @@ async function handleCheckUnlock(message) {
     }
 
     if (dirty) await saveStateMap(stateMap);
-    return resultFor(rules, stateMap, extras);
+    const result = resultFor(rules, stateMap, extras);
+    if (unlocked && !result.rules.some((status) => status.blocked)) {
+      await focusBrowser(sender);
+    }
+    return result;
   });
 }
 
@@ -428,7 +463,7 @@ async function handleOpenPopup() {
   return { ok: false, error: 'Could not open the Anki Gate popup.' };
 }
 
-async function handleMessage(message) {
+async function handleMessage(message, sender) {
   if (!message || typeof message !== 'object') {
     return { ok: false, error: 'Invalid message.' };
   }
@@ -441,7 +476,7 @@ async function handleMessage(message) {
     case 'PAGE_LOAD':
       return handleTrigger(message);
     case 'CHECK_UNLOCK':
-      return handleCheckUnlock(message);
+      return handleCheckUnlock(message, sender);
     case 'RESET_RULE_STATE':
       return handleResetRuleState(message);
     case 'OPEN_ANKI':
@@ -454,8 +489,8 @@ async function handleMessage(message) {
 }
 
 if (api && api.runtime && api.runtime.onMessage) {
-  api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    handleMessage(message)
+  api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    handleMessage(message, sender)
       .then((result) => sendResponse(result))
       .catch((error) =>
         sendResponse({ ok: false, error: errorMessage(error) }),
