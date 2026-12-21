@@ -16,7 +16,7 @@ When a rule triggers, the page is covered and any playing videos or audio are pa
 2. Download the artifact for your browser:
    - **Chrome / Chromium** — download **anki-gate-chrome** and unzip it to get `anki-gate-chrome.crx`. Open `chrome://extensions`, turn on **Developer mode**, and drag `anki-gate-chrome.crx` onto the page. If your Chrome build blocks non-Web Store CRX files, use the unpacked build from source below.
    - **Firefox** — download **anki-gate-firefox** and unzip it. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select the `manifest.json` file at the root of the extracted folder. Temporary add-ons are removed when Firefox restarts; for a permanent install, submit or sign the extension through AMO or your normal Firefox add-on flow.
-3. Optional: download **anki-gate-companion**, then install `anki-gate-companion.ankiaddon` through **Anki → Tools → Add-ons → Install from file…** and restart Anki. This companion add-on lets **Open Anki** raise Anki's main window directly; without it, the button falls back to opening Anki's Browser window through AnkiConnect.
+3. Optional: download **anki-gate-companion**, then install `anki-gate-companion.ankiaddon` through **Anki → Tools → Add-ons → Install from file…** and restart Anki. This companion add-on is needed for **Open Anki** to focus and raise the existing Anki main window without changing your current Anki screen. Without it, **Open Anki** shows a message asking you to install the companion add-on instead of navigating Anki.
 4. Continue with [Anki setup](#anki-setup).
 
 ### Build and load from source
@@ -44,7 +44,7 @@ For a permanent Firefox install, package or sign `dist/firefox` through the norm
 
 #### Optional companion Anki add-on
 
-The companion add-on is not required. If you want **Open Anki** to raise the main Anki window directly, package the files in `anki-addon/` and install the result through **Anki → Tools → Add-ons → Install from file…**:
+The companion add-on is optional. It is needed only for **Open Anki** to focus the main Anki window without changing your current screen. Package the files in `anki-addon/` and install the result through **Anki → Tools → Add-ons → Install from file…**:
 
 ```bash
 (cd anki-addon && zip ../anki-gate-companion.ankiaddon __init__.py manifest.json LICENSE)
@@ -111,7 +111,7 @@ If AnkiConnect is unreachable, the overlay stays up and shows the error so you c
 
 - Anki Gate stores rules and settings in the browser's local extension storage.
 - It reads page activity and page loads so content scripts can count time, clicks, and page loads for matching rules.
-- Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
+- Network access is only used to send AnkiConnect requests (including sync requests, when enabled) to your configured local AnkiConnect server, and to ask the optional local companion add-on at `127.0.0.1:8766` to focus the Anki window. No data is sent to external services by the extension itself; AnkiWeb sync is handled by Anki.
 
 ## Development
 

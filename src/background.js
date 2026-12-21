@@ -382,6 +382,7 @@ async function showAnkiWindow() {
   try {
     const response = await fetch(COMPANION_URL, {
       method: 'GET',
+      cache: 'no-store',
       signal: controller.signal,
     });
     if (!response.ok) return false;
@@ -397,15 +398,11 @@ async function showAnkiWindow() {
 async function handleOpenAnki() {
   if (await showAnkiWindow()) return { ok: true };
 
-  try {
-    await ankiRequest(await getSettings(), 'guiBrowse', {});
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      error: `Could not open Anki. Make sure Anki is running with AnkiConnect enabled (${errorMessage(error)}).`,
-    };
-  }
+  return {
+    ok: false,
+    error:
+      'Could not focus Anki. Make sure Anki is running with the optional Anki Gate Companion add-on installed and enabled.',
+  };
 }
 
 async function handleOpenPopup() {

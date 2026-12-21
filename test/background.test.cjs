@@ -109,13 +109,6 @@ function createHarness(options = {}) {
           json: async () => ({ result: ankiCount, error: null }),
         };
       }
-      if (body.action === 'guiBrowse') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ result: null, error: null }),
-        };
-      }
       return {
         ok: true,
         status: 200,
@@ -743,7 +736,7 @@ test('RESET_RULE_STATE clears only the requested rule and OPEN_POPUP opens the p
   assert.equal(harness.getWindowCreateCalls(), 0);
 });
 
-test('OPEN_ANKI raises Anki via companion add-on before falling back to AnkiConnect', async () => {
+test('OPEN_ANKI raises Anki via companion add-on without navigating', async () => {
   const companionHarness = createHarness({ companionAvailable: true });
   let response = await companionHarness.send({ type: 'OPEN_ANKI' });
   assert.deepEqual(response, { ok: true });
@@ -752,19 +745,11 @@ test('OPEN_ANKI raises Anki via companion add-on before falling back to AnkiConn
 
   const harness = createHarness();
   response = await harness.send({ type: 'OPEN_ANKI' });
-  assert.deepEqual(response, { ok: true });
-  assert.equal(harness.getCompanionCalls(), 1);
-  assert.deepEqual(
-    harness.fetchCalls.map((call) => call.body.action),
-    ['guiBrowse'],
-  );
-
-  harness.setAnkiError('Failed to fetch');
-  response = await harness.send({ type: 'OPEN_ANKI' });
   assert.equal(response.ok, false);
-  assert.match(response.error, /Could not open Anki/);
-  assert.match(response.error, /Failed to fetch/);
-  assert.equal(harness.getCompanionCalls(), 2);
+  assert.match(response.error, /Could not focus Anki/);
+  assert.match(response.error, /companion add-on/i);
+  assert.equal(harness.getCompanionCalls(), 1);
+  assert.deepEqual(harness.fetchCalls, []);
 });
 
 test('rejects invalid and unknown messages', async () => {

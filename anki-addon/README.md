@@ -3,9 +3,10 @@
 A small optional Anki add-on that lets the Anki Gate browser extension bring
 Anki's main window to the front when you click **Open Anki**.
 
-The extension works without it by falling back to opening Anki's Browser
-window through AnkiConnect. Install this companion if you want **Open Anki** to
-raise the main Anki window directly.
+The extension works without it for blocking and unlocking. Without this
+companion, **Open Anki** shows an error message instead of navigating Anki;
+install this companion to focus and raise the existing Anki main window without
+changing your current screen.
 
 ## Install
 
