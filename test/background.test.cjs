@@ -326,7 +326,7 @@ test('a global time rule accumulates one budget across different sites and block
   assert.equal(blocked.ankiError, null);
   assert.deepEqual(
     harness.fetchCalls.map((call) => call.body.action),
-    ['sync', 'getNumCardsReviewedToday', 'sync'],
+    ['sync', 'getNumCardsReviewedToday', 'sync', 'deckNames', 'getDeckStats'],
   );
 
   const otherSite = await harness.send({
@@ -490,7 +490,7 @@ test('global press rules count clicks across sites', async () => {
   assert.equal(response.rules[0].baselineReps, 0);
   assert.deepEqual(
     harness.fetchCalls.map((call) => call.body.action),
-    ['sync', 'getNumCardsReviewedToday', 'sync'],
+    ['sync', 'getNumCardsReviewedToday', 'sync', 'deckNames', 'getDeckStats'],
   );
 
   harness.setAnkiCount(1);
@@ -698,7 +698,7 @@ test('unlocks once all available Anki reviews are finished even below the requir
   assert.equal(response.rules[0].repsRemaining, 0);
 });
 
-test('unlocks when no Anki reviews are available to do', async () => {
+test('does not block when no Anki reviews are available to do', async () => {
   const harness = createHarness({
     rules: [
       {
@@ -718,16 +718,24 @@ test('unlocks when no Anki reviews are available to do', async () => {
     host: 'example.com',
     elapsedMs: 30000,
   });
-  assert.equal(response.rules[0].blocked, true);
-
-  response = await harness.send({
-    type: 'CHECK_UNLOCK',
-    host: 'example.com',
-    ruleId: 'global-time',
-  });
   assert.equal(response.rules[0].blocked, false);
-  assert.equal(response.rules[0].repsDone, 0);
-  assert.equal(response.rules[0].repsRemaining, 0);
+  assert.equal(response.rules[0].accumulatedMs, 0);
+  assert.equal(response.rules[0].eventCount, 0);
+
+  const status = await harness.send({
+    type: 'GET_STATUS',
+    host: 'example.com',
+  });
+  assert.equal(status.rules[0].blocked, false);
+
+  harness.setAnkiAvailable(2);
+  response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].repsRemaining, 2);
 });
 
 test('uses the configured local AnkiConnect URL and optional API key', async () => {
@@ -756,7 +764,7 @@ test('uses the configured local AnkiConnect URL and optional API key', async () 
   assert.equal(response.rules[0].blocked, true);
   assert.deepEqual(
     harness.fetchCalls.map((call) => call.body.action),
-    ['sync', 'getNumCardsReviewedToday', 'sync'],
+    ['sync', 'getNumCardsReviewedToday', 'sync', 'deckNames', 'getDeckStats'],
   );
   for (const call of harness.fetchCalls) {
     assert.equal(call.url, 'http://localhost:8765/');
@@ -787,7 +795,7 @@ test('syncs with Anki before and after each review check by default', async () =
   assert.equal(response.rules[0].blocked, true);
   assert.deepEqual(
     harness.fetchCalls.map((call) => call.body.action),
-    ['sync', 'getNumCardsReviewedToday', 'sync'],
+    ['sync', 'getNumCardsReviewedToday', 'sync', 'deckNames', 'getDeckStats'],
   );
 
   harness.setAnkiCount(5);
@@ -803,6 +811,8 @@ test('syncs with Anki before and after each review check by default', async () =
       'sync',
       'getNumCardsReviewedToday',
       'sync',
+      'deckNames',
+      'getDeckStats',
       'sync',
       'getNumCardsReviewedToday',
       'sync',
@@ -837,7 +847,7 @@ test('skips Anki sync when the sync-before-and-after setting is disabled', async
   assert.equal(response.rules[0].blocked, true);
   assert.deepEqual(
     harness.fetchCalls.map((call) => call.body.action),
-    ['getNumCardsReviewedToday'],
+    ['getNumCardsReviewedToday', 'deckNames', 'getDeckStats'],
   );
 });
 

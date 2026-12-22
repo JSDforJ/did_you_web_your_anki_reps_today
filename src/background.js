@@ -374,6 +374,8 @@ async function handleTrigger(message) {
       }
     }
 
+    const blockedNow = [];
+
     if (newlyBlocked.length > 0) {
       let baselineReps = null;
       let ankiError = null;
@@ -382,34 +384,54 @@ async function handleTrigger(message) {
       } catch (error) {
         ankiError = errorMessage(error);
       }
-      blockTodayReps = baselineReps;
 
-      for (const { rule, state } of newlyBlocked) {
-        state.blocked = true;
-        state.blockedAt = now;
-        state.baselineReps = baselineReps;
-        state.blockedHost = siteKey;
-        extras.set(rule.id, {
-          todayReps: baselineReps,
-          repsDone: baselineReps === null ? null : 0,
-          repsRemaining:
-            baselineReps === null ? null : rule.repsRequired,
-          ankiError,
-        });
-        if (
-          stats &&
-          addToStatScopes(stats, siteKey, rule.id, 'blocks', 1)
-        ) {
-          statsDirty = true;
+      let availableReps = null;
+      if (!ankiError) {
+        try {
+          availableReps = await getAvailableReviewCount(settings);
+        } catch {
+          // If availability cannot be checked, keep the normal blocking behavior.
         }
       }
-      dirty = true;
+
+      if (availableReps === 0) {
+        // No reviews are available to do, so do not block or show the popup.
+        // Reset the trigger counters so the rule is eligible again later.
+        for (const { rule } of newlyBlocked) {
+          stateMap[rule.id] = Shared.createRuleState();
+        }
+        dirty = true;
+      } else {
+        blockTodayReps = baselineReps;
+
+        for (const { rule, state } of newlyBlocked) {
+          state.blocked = true;
+          state.blockedAt = now;
+          state.baselineReps = baselineReps;
+          state.blockedHost = siteKey;
+          extras.set(rule.id, {
+            todayReps: baselineReps,
+            repsDone: baselineReps === null ? null : 0,
+            repsRemaining:
+              baselineReps === null ? null : rule.repsRequired,
+            ankiError,
+          });
+          if (
+            stats &&
+            addToStatScopes(stats, siteKey, rule.id, 'blocks', 1)
+          ) {
+            statsDirty = true;
+          }
+          blockedNow.push(rule);
+        }
+        dirty = true;
+      }
     }
 
     if (dirty) await saveStateMap(stateMap);
     if (statsDirty) await saveStatistics(stats);
     const result = resultFor(rules, stateMap, extras);
-    if (newlyBlocked.length > 0) {
+    if (blockedNow.length > 0) {
       pushProgressForActiveRule(
         rules,
         stateMap,
