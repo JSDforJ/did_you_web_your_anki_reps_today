@@ -103,7 +103,7 @@ Each rule has:
   - **Global (all browsing)** — shares one budget across every website. A global rule that triggers after 5 minutes uses one running total: 3 minutes on Twitter plus 2 minutes on YouTube reaches 5 minutes, and so does 5 minutes spread across 20 different sites. Global click and page-load counts work the same way across sites.
 - **Trigger** — time, mouse/touch clicks, or page loads (including SPA route changes).
 - **Threshold** — every X minutes, every X clicks, or every X page loads.
-- **Reviews required** — how many Anki reviews must be completed after the rule triggers before browsing unlocks.
+- **Reviews required** — how many Anki reviews must be completed after the rule triggers before browsing unlocks. If fewer reviews are available, completing all of them also unlocks browsing.
 
 ### How rules combine
 
@@ -114,7 +114,7 @@ Each rule has:
 
 ### Unlocking
 
-When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically; once all blocking rules on that page are cleared, Anki Gate brings the browser window and that tab back to the front. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately. If sync-before-and-after-checking is enabled, each of these checks syncs Anki with AnkiWeb before and after reading your review count.
+When a rule triggers, Anki Gate records your review count for today as a baseline. Finish the required number of additional reviews in Anki, and the page unlocks automatically; once all blocking rules on that page are cleared, Anki Gate brings the browser window and that tab back to the front. If you finish all currently available reviews before reaching the required count, the page still unlocks, so a rule cannot leave you stuck when there are not enough cards left to review. While the overlay is open, it checks AnkiConnect about every 3 seconds. You can also click **Check reviews** to check immediately. If sync-before-and-after-checking is enabled, each of these checks syncs Anki with AnkiWeb before and after reading your review count.
 
 If AnkiConnect is unreachable, the overlay stays up and shows the error so you can open Anki and try again.
 

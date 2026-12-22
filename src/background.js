@@ -160,6 +160,36 @@ async function getTodayCount(settings) {
   return Math.max(0, Math.floor(count));
 }
 
+async function getAvailableReviewCount(settings) {
+  const deckNames = await ankiRequest(settings, 'deckNames', {});
+  if (!Array.isArray(deckNames)) {
+    throw new Error('AnkiConnect returned an invalid deck list');
+  }
+  const topLevelDecks = deckNames.filter(
+    (name) => typeof name === 'string' && name && !name.includes('::'),
+  );
+  if (topLevelDecks.length === 0) return 0;
+
+  const stats = await ankiRequest(settings, 'getDeckStats', {
+    decks: topLevelDecks,
+  });
+  if (!stats || typeof stats !== 'object') {
+    throw new Error('AnkiConnect returned invalid deck statistics');
+  }
+
+  let available = 0;
+  for (const deckStats of Object.values(stats)) {
+    if (!deckStats || typeof deckStats !== 'object') continue;
+    for (const key of ['new_count', 'learn_count', 'review_count']) {
+      const count = Number(deckStats[key]);
+      if (Number.isFinite(count) && count > 0) {
+        available += Math.floor(count);
+      }
+    }
+  }
+  return available;
+}
+
 function makeStatus(rule, state, extra) {
   const intervalMs = Shared.ruleIntervalMs(rule);
   const triggerCount = Shared.ruleTriggerCount(rule);
@@ -470,59 +500,84 @@ async function handleCheckUnlock(message, sender) {
         }
 
         const repsDone = Math.max(0, todayReps - state.baselineReps);
-        if (repsDone >= target.repsRequired) {
-          const blockedMs =
-            state.blockedAt !== null
-              ? Math.max(0, now - state.blockedAt)
-              : 0;
-          const statsSite = Shared.normalizeHostname(
-            state.blockedHost || host,
-          );
-          const fresh = Shared.createRuleState();
-          fresh.unlockedAt = now;
-          stateMap[target.id] = fresh;
-          dirty = true;
-          unlocked = true;
-
-          if (settings.trackStatistics) {
-            const stats = await getStatistics();
-            let statsDirty = false;
-            if (
-              addToStatScopes(
-                stats,
-                statsSite,
-                target.id,
-                'blockedMs',
-                blockedMs,
-              )
-            ) {
-              statsDirty = true;
-            }
-            if (
-              addToStatScopes(stats, statsSite, target.id, 'unlocks', 1)
-            ) {
-              statsDirty = true;
-            }
-            if (
-              addToStatScopes(stats, statsSite, target.id, 'reviews', repsDone)
-            ) {
-              statsDirty = true;
-            }
-            if (statsDirty) statsToSave = stats;
+        let availableReps = null;
+        if (repsDone < target.repsRequired) {
+          try {
+            availableReps = await getAvailableReviewCount(settings);
+          } catch (error) {
+            ankiError = errorMessage(error);
           }
+        }
 
-          extras.set(target.id, {
-            todayReps,
-            repsDone,
-            repsRemaining: 0,
-            ankiError: null,
-          });
+        if (ankiError === null) {
+          const noMoreAvailable = availableReps === 0;
+          if (repsDone >= target.repsRequired || noMoreAvailable) {
+            const blockedMs =
+              state.blockedAt !== null
+                ? Math.max(0, now - state.blockedAt)
+                : 0;
+            const statsSite = Shared.normalizeHostname(
+              state.blockedHost || host,
+            );
+            const fresh = Shared.createRuleState();
+            fresh.unlockedAt = now;
+            stateMap[target.id] = fresh;
+            dirty = true;
+            unlocked = true;
+
+            if (settings.trackStatistics) {
+              const stats = await getStatistics();
+              let statsDirty = false;
+              if (
+                addToStatScopes(
+                  stats,
+                  statsSite,
+                  target.id,
+                  'blockedMs',
+                  blockedMs,
+                )
+              ) {
+                statsDirty = true;
+              }
+              if (
+                addToStatScopes(stats, statsSite, target.id, 'unlocks', 1)
+              ) {
+                statsDirty = true;
+              }
+              if (
+                addToStatScopes(
+                  stats,
+                  statsSite,
+                  target.id,
+                  'reviews',
+                  repsDone,
+                )
+              ) {
+                statsDirty = true;
+              }
+              if (statsDirty) statsToSave = stats;
+            }
+
+            extras.set(target.id, {
+              todayReps,
+              repsDone,
+              repsRemaining: 0,
+              ankiError: null,
+            });
+          } else {
+            extras.set(target.id, {
+              todayReps,
+              repsDone,
+              repsRemaining: Math.max(0, target.repsRequired - repsDone),
+              ankiError: null,
+            });
+          }
         } else {
           extras.set(target.id, {
             todayReps,
-            repsDone,
-            repsRemaining: Math.max(0, target.repsRequired - repsDone),
-            ankiError: null,
+            repsDone: null,
+            repsRemaining: null,
+            ankiError,
           });
         }
       } else {

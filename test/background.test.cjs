@@ -27,6 +27,7 @@ function createHarness(options = {}) {
 
   let listener = null;
   let ankiCount = options.ankiCount ?? 0;
+  let ankiAvailable = options.ankiAvailable ?? 1000;
   let ankiError = null;
   let companionAvailable = options.companionAvailable ?? false;
   let companionCalls = 0;
@@ -172,6 +173,32 @@ function createHarness(options = {}) {
           json: async () => ({ result: ankiCount, error: null }),
         };
       }
+      if (body.action === 'deckNames') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: ['Default'], error: null }),
+        };
+      }
+      if (body.action === 'getDeckStats') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            result: {
+              1: {
+                deck_id: 1,
+                name: 'Default',
+                new_count: ankiAvailable,
+                learn_count: 0,
+                review_count: 0,
+                total_in_deck: ankiAvailable,
+              },
+            },
+            error: null,
+          }),
+        };
+      }
       return {
         ok: true,
         status: 200,
@@ -209,6 +236,9 @@ function createHarness(options = {}) {
     fetchCalls,
     setAnkiCount: (value) => {
       ankiCount = value;
+    },
+    setAnkiAvailable: (value) => {
+      ankiAvailable = value;
     },
     setAnkiError: (message) => {
       ankiError = message;
@@ -625,6 +655,79 @@ test('sets the baseline on the first successful Anki read after an AnkiConnect e
     ruleId: 'global-time',
   });
   assert.equal(response.rules[0].blocked, false);
+});
+
+test('unlocks once all available Anki reviews are finished even below the required count', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'site-time',
+        scope: 'site',
+        pattern: 'example.com',
+        trigger: 'time',
+        intervalMinutes: 1,
+        repsRequired: 5,
+      },
+    ],
+    ankiCount: 10,
+  });
+
+  let response = await sendTicks(harness, 'example.com', 60000);
+  assert.equal(response.rules[0].blocked, true);
+
+  harness.setAnkiCount(12);
+  harness.setAnkiAvailable(3);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'site-time',
+  });
+  assert.equal(response.rules[0].blocked, true);
+  assert.equal(response.rules[0].repsDone, 2);
+  assert.equal(response.rules[0].repsRemaining, 3);
+
+  harness.setAnkiCount(13);
+  harness.setAnkiAvailable(0);
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'site-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].eventCount, 0);
+  assert.equal(response.rules[0].repsRemaining, 0);
+});
+
+test('unlocks when no Anki reviews are available to do', async () => {
+  const harness = createHarness({
+    rules: [
+      {
+        id: 'global-time',
+        scope: 'global',
+        trigger: 'time',
+        intervalMinutes: 0.5,
+        repsRequired: 2,
+      },
+    ],
+    ankiCount: 99,
+    ankiAvailable: 0,
+  });
+
+  let response = await harness.send({
+    type: 'TICK',
+    host: 'example.com',
+    elapsedMs: 30000,
+  });
+  assert.equal(response.rules[0].blocked, true);
+
+  response = await harness.send({
+    type: 'CHECK_UNLOCK',
+    host: 'example.com',
+    ruleId: 'global-time',
+  });
+  assert.equal(response.rules[0].blocked, false);
+  assert.equal(response.rules[0].repsDone, 0);
+  assert.equal(response.rules[0].repsRemaining, 0);
 });
 
 test('uses the configured local AnkiConnect URL and optional API key', async () => {
